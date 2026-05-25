@@ -105,6 +105,7 @@ export class BodasInfrastructureIacStack extends cdk.Stack {
           blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
           enforceSSL: true,
           removalPolicy: cdk.RemovalPolicy.RETAIN,
+          eventBridgeEnabled: true,
           cors: [
             {
               allowedMethods: [
