@@ -5,6 +5,8 @@ const DEFAULT_APP_NAME = "bodas";
 export interface AppConfig {
   readonly stackName: string;
   readonly awsEnv: cdk.Environment;
+  readonly appName: string;
+  readonly devMode: boolean;
   readonly userPoolName: string;
   readonly userPoolClientName: string;
   readonly userPoolRemovalPolicy: cdk.RemovalPolicy;
@@ -93,7 +95,8 @@ function readRemovalPolicyEnv(name: string, fallback: cdk.RemovalPolicy): cdk.Re
 export function getAppConfig(): AppConfig {
   const account = readEnv("CDK_DEPLOY_ACCOUNT", process.env.CDK_DEFAULT_ACCOUNT);
   const region = readEnv("CDK_DEPLOY_REGION", process.env.CDK_DEFAULT_REGION ?? "us-east-1")!;
-  const appName = readEnv("APP_NAME", DEFAULT_APP_NAME);
+  const appName = readEnv("APP_NAME", DEFAULT_APP_NAME)!;
+  const devMode = readBooleanEnv("DEV_MODE", true);
   const vpcMaxAzs = readNumberEnv("VPC_MAX_AZS", 2);
 
   if (!account) {
@@ -102,29 +105,37 @@ export function getAppConfig(): AppConfig {
     );
   }
 
-  return {
+  const userPoolRemovalPolicy = readRemovalPolicyEnv(
+    "COGNITO_USER_POOL_REMOVAL_POLICY",
+    devMode ? cdk.RemovalPolicy.DESTROY : cdk.RemovalPolicy.RETAIN,
+  );
+  const moderationWebhookSecretRemovalPolicy = readRemovalPolicyEnv(
+    "MODERATION_WEBHOOK_SECRET_REMOVAL_POLICY",
+    devMode ? cdk.RemovalPolicy.DESTROY : cdk.RemovalPolicy.RETAIN,
+  );
+
+  const cfg: AppConfig = {
     stackName: readEnv("STACK_NAME", "BodasInfrastructureIacStack")!,
     awsEnv: {
       account,
       region,
     },
+    appName,
+    devMode,
     userPoolName: readEnv("COGNITO_USER_POOL_NAME", `${appName}-user-pool`)!,
     userPoolClientName: readEnv("COGNITO_USER_POOL_CLIENT_NAME", `${appName}-app-client`)!,
-    userPoolRemovalPolicy: readRemovalPolicyEnv(
-      "COGNITO_USER_POOL_REMOVAL_POLICY",
-      cdk.RemovalPolicy.DESTROY,
-    ),
+    userPoolRemovalPolicy,
     userPoolClientDisableOAuth: readBooleanEnv("COGNITO_USER_POOL_CLIENT_DISABLE_OAUTH", true),
     vpcMaxAzs,
     vpcNatGateways: readNumberEnv("VPC_NAT_GATEWAYS", 1),
     vpcAvailabilityZones: readCsvEnv(
       "VPC_AVAILABILITY_ZONES",
       buildDefaultAvailabilityZones(region, vpcMaxAzs),
-    ),
+    ).slice(0, vpcMaxAzs),
     redisClusterName: readEnv("REDIS_CLUSTER_NAME", `${appName}-pubsub-redis`)!,
     redisNodeType: readEnv("REDIS_NODE_TYPE", "cache.t4g.micro")!,
     redisNodeCount: readNumberEnv("REDIS_NODE_COUNT", 1),
-    createSsmTunnelHost: readBooleanEnv("CREATE_SSM_TUNNEL_HOST", true),
+    createSsmTunnelHost: readBooleanEnv("CREATE_SSM_TUNNEL_HOST", devMode),
     ssmTunnelHostInstanceType: readEnv("SSM_TUNNEL_HOST_INSTANCE_TYPE", "t4g.nano")!,
     createPhotosBucket: readBooleanEnv("CREATE_PHOTOS_BUCKET", true),
     photosBucketName: readEnv("PHOTOS_BUCKET_NAME", `${appName}-fotos-storage-${account}`)!,
@@ -140,9 +151,8 @@ export function getAppConfig(): AppConfig {
       "MODERATION_WEBHOOK_SECRET_JSON_KEY",
       "MODERATION_WEBHOOK_SECRET",
     )!,
-    moderationWebhookSecretRemovalPolicy: readRemovalPolicyEnv(
-      "MODERATION_WEBHOOK_SECRET_REMOVAL_POLICY",
-      cdk.RemovalPolicy.DESTROY,
-    ),
+    moderationWebhookSecretRemovalPolicy,
   };
+
+  return cfg;
 }
