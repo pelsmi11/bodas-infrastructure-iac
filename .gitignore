@@ -5,3 +5,7 @@ cdk.context.json
 .env.*
 !.env.example
 odd
+
+# AWS exam docs (regenerable con aws-docs-to-markdown.sh)
+docs/
+aws-docs-to-markdown.sh

@@ -38,13 +38,18 @@ if (config.devMode) {
   console.log(`  Create bucket:           ${config.createPhotosBucket}`);
   console.log(`  CORS origins:            ${config.corsAllowedOrigins.join(", ")}`);
   console.log("");
-  console.log("  --- Security (Secrets Manager) ---");
-  console.log(`  Webhook secret name:     ${config.moderationWebhookSecretName}`);
-  console.log(`  Webhook secret JSON key: ${config.moderationWebhookSecretJsonKey}`);
+  console.log("  --- Security (SSM Parameter Store) ---");
+  console.log(`  Webhook parameter:       ${config.webhookParameterName} (created by CLI, referenced by CDK)`);
   console.log("");
   console.log("  --- Identity (Cognito) ---");
-  console.log(`  User Pool:               ${config.userPoolName}`);
-  console.log(`  User Pool Client:        ${config.userPoolClientName}`);
+  console.log(`  User Pool:               ${config.userPoolName} (${config.createCognito ? "CREATE" : "IMPORT"})`);
+  if (!config.createCognito) {
+    console.log(`  Imported pool ID:        ${config.cognitoUserPoolId}`);
+  }
+  console.log(`  User Pool Client:        ${config.userPoolClientName} (${config.createCognitoClient ? "CREATE" : "IMPORT"})`);
+  if (!config.createCognitoClient) {
+    console.log(`  Imported client ID:      ${config.cognitoUserPoolClientId}`);
+  }
   console.log(`  Disable OAuth:           ${config.userPoolClientDisableOAuth}`);
   console.log("");
   console.log("  --- Dev tooling ---");
@@ -59,7 +64,7 @@ if (config.devMode) {
   console.log(`  export COGNITO_ISSUER_URI="<ver CfnOutput CognitoIssuerUri>"`);
   console.log(`  export REDIS_HOST="<ver CfnOutput RedisHost>"`);
   console.log(`  export REDIS_PORT="${cacheEndpointPortPlaceholder()}"`);
-  console.log(`  export MODERATION_SECRET_NAME="${config.moderationWebhookSecretName}"`);
+  console.log(`  export WEBHOOK_PARAMETER_NAME="${config.webhookParameterName}"`);
   console.log(`  export SPRING_PROFILES_ACTIVE="prod"`);
   console.log(`  # DB (Neon) y demas secretos no se gestionan en este stack todavia`);
   console.log("=================================================\n");

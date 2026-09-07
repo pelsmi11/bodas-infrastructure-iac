@@ -7,6 +7,10 @@ export interface AppConfig {
   readonly awsEnv: cdk.Environment;
   readonly appName: string;
   readonly devMode: boolean;
+  readonly createCognito: boolean;
+  readonly createCognitoClient: boolean;
+  readonly cognitoUserPoolId: string;
+  readonly cognitoUserPoolClientId: string;
   readonly userPoolName: string;
   readonly userPoolClientName: string;
   readonly userPoolRemovalPolicy: cdk.RemovalPolicy;
@@ -22,9 +26,7 @@ export interface AppConfig {
   readonly createPhotosBucket: boolean;
   readonly photosBucketName: string;
   readonly corsAllowedOrigins: string[];
-  readonly moderationWebhookSecretName: string;
-  readonly moderationWebhookSecretJsonKey: string;
-  readonly moderationWebhookSecretRemovalPolicy: cdk.RemovalPolicy;
+  readonly webhookParameterName: string;
 }
 
 function readEnv(name: string, fallback?: string): string | undefined {
@@ -105,14 +107,33 @@ export function getAppConfig(): AppConfig {
     );
   }
 
+  // Always-alive pattern (Phase 3): the pool and its app client share RETAIN
+  // while independent create/import flags support bootstrapping either one.
   const userPoolRemovalPolicy = readRemovalPolicyEnv(
     "COGNITO_USER_POOL_REMOVAL_POLICY",
-    devMode ? cdk.RemovalPolicy.DESTROY : cdk.RemovalPolicy.RETAIN,
+    cdk.RemovalPolicy.RETAIN,
   );
-  const moderationWebhookSecretRemovalPolicy = readRemovalPolicyEnv(
-    "MODERATION_WEBHOOK_SECRET_REMOVAL_POLICY",
-    devMode ? cdk.RemovalPolicy.DESTROY : cdk.RemovalPolicy.RETAIN,
-  );
+
+  const createCognito = readBooleanEnv("CREATE_COGNITO", true);
+  const createCognitoClient = readBooleanEnv("CREATE_COGNITO_CLIENT", createCognito);
+  const cognitoUserPoolId = readEnv("COGNITO_USER_POOL_ID", "")!;
+  const cognitoUserPoolClientId = readEnv("COGNITO_USER_POOL_CLIENT_ID", "")!;
+
+  if (!createCognito && !cognitoUserPoolId) {
+    throw new Error(
+      "COGNITO_USER_POOL_ID is required when CREATE_COGNITO=false (copy it from the CfnOutputs of the first deploy).",
+    );
+  }
+  if (!createCognitoClient && !cognitoUserPoolClientId) {
+    throw new Error(
+      "COGNITO_USER_POOL_CLIENT_ID is required when CREATE_COGNITO_CLIENT=false (copy it from the CfnOutputs of the client deploy).",
+    );
+  }
+  if (createCognito && !createCognitoClient) {
+    throw new Error(
+      "CREATE_COGNITO_CLIENT must be true when CREATE_COGNITO=true because an imported client cannot belong to a newly created pool.",
+    );
+  }
 
   const cfg: AppConfig = {
     stackName: readEnv("STACK_NAME", "BodasInfrastructureIacStack")!,
@@ -122,6 +143,10 @@ export function getAppConfig(): AppConfig {
     },
     appName,
     devMode,
+    createCognito,
+    createCognitoClient,
+    cognitoUserPoolId,
+    cognitoUserPoolClientId,
     userPoolName: readEnv("COGNITO_USER_POOL_NAME", `${appName}-user-pool`)!,
     userPoolClientName: readEnv("COGNITO_USER_POOL_CLIENT_NAME", `${appName}-app-client`)!,
     userPoolRemovalPolicy,
@@ -140,18 +165,13 @@ export function getAppConfig(): AppConfig {
     createPhotosBucket: readBooleanEnv("CREATE_PHOTOS_BUCKET", true),
     photosBucketName: readEnv("PHOTOS_BUCKET_NAME", `${appName}-fotos-storage-${account}`)!,
     corsAllowedOrigins: readCsvEnv("PHOTOS_BUCKET_CORS_ALLOWED_ORIGINS", [
-      "http://localhost:3000",
-      "http://localhost:8080",
+      "http://localhost:5173",
+      "https://bodas.pelsmi.website",
     ]),
-    moderationWebhookSecretName: readEnv(
-      "MODERATION_WEBHOOK_SECRET_NAME",
-      `${appName}/backend/moderation-webhook`,
+    webhookParameterName: readEnv(
+      "WEBHOOK_PARAMETER_NAME",
+      `/${appName}/backend/moderation-webhook`,
     )!,
-    moderationWebhookSecretJsonKey: readEnv(
-      "MODERATION_WEBHOOK_SECRET_JSON_KEY",
-      "MODERATION_WEBHOOK_SECRET",
-    )!,
-    moderationWebhookSecretRemovalPolicy,
   };
 
   return cfg;

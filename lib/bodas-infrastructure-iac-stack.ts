@@ -35,12 +35,14 @@ export class BodasInfrastructureIacStack extends cdk.Stack {
     });
 
     const security = new Security(this, "Security", {
-      devMode: config.devMode,
-      secretName: config.moderationWebhookSecretName,
-      secretJsonKey: config.moderationWebhookSecretJsonKey,
+      webhookParameterName: config.webhookParameterName,
     });
 
     const identity = new Identity(this, "Identity", {
+      createUserPool: config.createCognito,
+      createUserPoolClient: config.createCognitoClient,
+      userPoolId: config.cognitoUserPoolId,
+      userPoolClientId: config.cognitoUserPoolClientId,
       userPoolName: config.userPoolName,
       userPoolClientName: config.userPoolClientName,
       userPoolRemovalPolicy: config.userPoolRemovalPolicy,
@@ -79,8 +81,13 @@ export class BodasInfrastructureIacStack extends cdk.Stack {
     new cdk.CfnOutput(this, "S3BucketName", {
       value: storage.bucketName,
     });
-    new cdk.CfnOutput(this, "SecretArn", {
-      value: security.secretArn,
+    new cdk.CfnOutput(this, "WebhookParameterName", {
+      value: security.parameterName,
+      description: "SSM SecureString parameter with the moderation webhook secret",
+    });
+    new cdk.CfnOutput(this, "WebhookParameterArn", {
+      value: security.parameterArn,
+      description: "ARN for IAM grants (Fargate task role, SAM Lambda policy)",
     });
     new cdk.CfnOutput(this, "CognitoUserPoolId", {
       value: identity.userPoolId,

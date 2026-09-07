@@ -1,30 +1,36 @@
-import * as cdk from "aws-cdk-lib";
-import * as secretsmanager from "aws-cdk-lib/aws-secretsmanager";
+import * as ssm from "aws-cdk-lib/aws-ssm";
 import { Construct } from "constructs";
 
 export interface SecurityProps {
-  readonly devMode: boolean;
-  readonly secretName: string;
-  readonly secretJsonKey: string;
+  /**
+   * Name of the SSM SecureString parameter holding the moderation webhook
+   * secret (e.g. /bodas/backend/moderation-webhook).
+   *
+   * The parameter is NOT created by CDK: CloudFormation cannot create
+   * SecureString parameters, so it is created once by CLI (always-alive
+   * pattern, Phase 3) and only referenced here:
+   *
+   *   aws ssm put-parameter --name /bodas/backend/moderation-webhook \
+   *     --value "$(openssl rand -base64 32)" --type SecureString
+   */
+  readonly webhookParameterName: string;
 }
 
 export class Security extends Construct {
-  public readonly webhookSecret: secretsmanager.Secret;
-  public readonly secretArn: string;
+  public readonly webhookParameter: ssm.IStringParameter;
+  public readonly parameterName: string;
+  public readonly parameterArn: string;
 
   constructor(scope: Construct, id: string, props: SecurityProps) {
     super(scope, id);
 
-    this.webhookSecret = new secretsmanager.Secret(this, "ModerationWebhookSecret", {
-      secretName: props.secretName,
-      description: "Secreto compartido para validar notificaciones de la Lambda de IA",
-      removalPolicy: props.devMode ? cdk.RemovalPolicy.DESTROY : cdk.RemovalPolicy.RETAIN,
-      generateSecretString: {
-        secretStringTemplate: JSON.stringify({}),
-        generateStringKey: props.secretJsonKey,
-      },
-    });
+    this.webhookParameter = ssm.StringParameter.fromSecureStringParameterAttributes(
+      this,
+      "ModerationWebhookParameter",
+      { parameterName: props.webhookParameterName },
+    );
 
-    this.secretArn = this.webhookSecret.secretArn;
+    this.parameterName = props.webhookParameterName;
+    this.parameterArn = this.webhookParameter.parameterArn;
   }
 }
