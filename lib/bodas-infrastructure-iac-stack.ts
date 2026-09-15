@@ -38,15 +38,12 @@ export class BodasInfrastructureIacStack extends cdk.Stack {
       webhookParameterName: config.webhookParameterName,
     });
 
+    // Identity resources are owned by the persistent BodasIdentityStack;
+    // consume its explicit exports (single reference mechanism).
     const identity = new Identity(this, "Identity", {
-      createUserPool: config.createCognito,
-      createUserPoolClient: config.createCognitoClient,
-      userPoolId: config.cognitoUserPoolId,
-      userPoolClientId: config.cognitoUserPoolClientId,
-      userPoolName: config.userPoolName,
-      userPoolClientName: config.userPoolClientName,
-      userPoolRemovalPolicy: config.userPoolRemovalPolicy,
-      userPoolClientDisableOAuth: config.userPoolClientDisableOAuth,
+      userPoolIdExport: "BodasIdentityStack:CognitoUserPoolId",
+      userPoolClientIdExport: "BodasIdentityStack:CognitoUserPoolClientId",
+      issuerUriExport: "BodasIdentityStack:CognitoIssuerUri",
     });
 
     if (config.createSsmTunnelHost) {

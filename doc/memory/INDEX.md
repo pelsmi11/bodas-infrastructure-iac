@@ -4,6 +4,9 @@ Progressive memory for `bodas-infrastructure-iac`. Newest first.
 
 <!-- Append new entries below as: - [YYYY-MM-DD — title](YYYY-MM-DD-slug.md) -->
 
+- [2026-09-14 — SAA-C03 D1 T1.2 learning record (Cognito auth)](2026-09-14-saa-d1-t1-2-cognito-auth.md)
+- [2026-09-14 — Persistent BodasIdentityStack (import-gated Cognito ownership)](2026-09-14-identity-stack-import.md)
+- [2026-09-08 — Guest-to-event participation model](2026-09-08-guest-event-participation.md)
 - [2026-09-06 — Guest photo upload CORS](2026-09-06-guest-photo-cors.md)
 - [2026-09-06 — Ephemeral stack destroyed](2026-09-06-ephemeral-stack-destroy.md)
 - [2026-09-06 — Cognito App Client always-alive deployment](2026-09-06-cognito-app-client-always-alive-deploy.md)

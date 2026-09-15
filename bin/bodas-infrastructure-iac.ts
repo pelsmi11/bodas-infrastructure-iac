@@ -2,6 +2,7 @@
 import "dotenv/config";
 import * as cdk from "aws-cdk-lib";
 import { BodasInfrastructureIacStack } from "../lib/bodas-infrastructure-iac-stack";
+import { BodasIdentityStack } from "../lib/bodas-identity-stack";
 import { getAppConfig } from "../lib/config";
 
 const app = new cdk.App();
@@ -10,6 +11,14 @@ app.node.setContext(
   `availability-zones:account=${config.awsEnv.account}:region=${config.awsEnv.region}`,
   config.vpcAvailabilityZones,
 );
+
+// Persistent identity stack (owns the Cognito User Pool + App Client after the
+// gated cdk import, T006). Termination-protected; NEVER part of the ephemeral
+// destroy cycle (T010). The ephemeral stack below still uses env-ID import mode
+// until the T008 local reference swap.
+new BodasIdentityStack(app, "BodasIdentityStack", {
+  env: config.awsEnv,
+});
 
 new BodasInfrastructureIacStack(app, config.stackName, {
   env: config.awsEnv,
@@ -42,15 +51,8 @@ if (config.devMode) {
   console.log(`  Webhook parameter:       ${config.webhookParameterName} (created by CLI, referenced by CDK)`);
   console.log("");
   console.log("  --- Identity (Cognito) ---");
-  console.log(`  User Pool:               ${config.userPoolName} (${config.createCognito ? "CREATE" : "IMPORT"})`);
-  if (!config.createCognito) {
-    console.log(`  Imported pool ID:        ${config.cognitoUserPoolId}`);
-  }
-  console.log(`  User Pool Client:        ${config.userPoolClientName} (${config.createCognitoClient ? "CREATE" : "IMPORT"})`);
-  if (!config.createCognitoClient) {
-    console.log(`  Imported client ID:      ${config.cognitoUserPoolClientId}`);
-  }
-  console.log(`  Disable OAuth:           ${config.userPoolClientDisableOAuth}`);
+  console.log("  Owner stack:             BodasIdentityStack (persistent, import-gated)");
+  console.log("  Ephemeral stack:         consumes BodasIdentityStack exports (Fn::ImportValue)");
   console.log("");
   console.log("  --- Dev tooling ---");
   console.log(`  SSM tunnel host:         ${config.createSsmTunnelHost ? `si (${config.ssmTunnelHostInstanceType})` : "no"}`);
@@ -59,9 +61,9 @@ if (config.devMode) {
   console.log(`  export CDK_DEPLOY_ACCOUNT="${config.awsEnv.account}"`);
   console.log(`  export CDK_DEPLOY_REGION="${config.awsEnv.region}"`);
   console.log(`  export S3_BUCKET_NAME="${config.photosBucketName}"`);
-  console.log(`  export COGNITO_USER_POOL_ID="<ver CfnOutput CognitoUserPoolId>"`);
-  console.log(`  export COGNITO_USER_POOL_CLIENT_ID="<ver CfnOutput CognitoUserPoolClientId>"`);
-  console.log(`  export COGNITO_ISSUER_URI="<ver CfnOutput CognitoIssuerUri>"`);
+  console.log(`  export COGNITO_USER_POOL_ID="<from cloudformation list-exports BodasIdentityStack:CognitoUserPoolId>"`);
+  console.log(`  export COGNITO_USER_POOL_CLIENT_ID="<from cloudformation list-exports BodasIdentityStack:CognitoUserPoolClientId>"`);
+  console.log(`  export COGNITO_ISSUER_URI="<from cloudformation list-exports BodasIdentityStack:CognitoIssuerUri>"`);
   console.log(`  export REDIS_HOST="<ver CfnOutput RedisHost>"`);
   console.log(`  export REDIS_PORT="${cacheEndpointPortPlaceholder()}"`);
   console.log(`  export WEBHOOK_PARAMETER_NAME="${config.webhookParameterName}"`);

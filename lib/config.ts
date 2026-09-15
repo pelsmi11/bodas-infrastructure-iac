@@ -7,14 +7,6 @@ export interface AppConfig {
   readonly awsEnv: cdk.Environment;
   readonly appName: string;
   readonly devMode: boolean;
-  readonly createCognito: boolean;
-  readonly createCognitoClient: boolean;
-  readonly cognitoUserPoolId: string;
-  readonly cognitoUserPoolClientId: string;
-  readonly userPoolName: string;
-  readonly userPoolClientName: string;
-  readonly userPoolRemovalPolicy: cdk.RemovalPolicy;
-  readonly userPoolClientDisableOAuth: boolean;
   readonly vpcMaxAzs: number;
   readonly vpcNatGateways: number;
   readonly vpcAvailabilityZones: string[];
@@ -76,24 +68,6 @@ function buildDefaultAvailabilityZones(region: string, maxAzs: number): string[]
   });
 }
 
-function readRemovalPolicyEnv(name: string, fallback: cdk.RemovalPolicy): cdk.RemovalPolicy {
-  const value = readEnv(name);
-  if (!value) {
-    return fallback;
-  }
-
-  switch (value.toUpperCase()) {
-    case "DESTROY":
-      return cdk.RemovalPolicy.DESTROY;
-    case "RETAIN":
-      return cdk.RemovalPolicy.RETAIN;
-    case "SNAPSHOT":
-      return cdk.RemovalPolicy.SNAPSHOT;
-    default:
-      throw new Error(`${name} must be one of: DESTROY, RETAIN, SNAPSHOT`);
-  }
-}
-
 export function getAppConfig(): AppConfig {
   const account = readEnv("CDK_DEPLOY_ACCOUNT", process.env.CDK_DEFAULT_ACCOUNT);
   const region = readEnv("CDK_DEPLOY_REGION", process.env.CDK_DEFAULT_REGION ?? "us-east-1")!;
@@ -107,34 +81,9 @@ export function getAppConfig(): AppConfig {
     );
   }
 
-  // Always-alive pattern (Phase 3): the pool and its app client share RETAIN
-  // while independent create/import flags support bootstrapping either one.
-  const userPoolRemovalPolicy = readRemovalPolicyEnv(
-    "COGNITO_USER_POOL_REMOVAL_POLICY",
-    cdk.RemovalPolicy.RETAIN,
-  );
-
-  const createCognito = readBooleanEnv("CREATE_COGNITO", true);
-  const createCognitoClient = readBooleanEnv("CREATE_COGNITO_CLIENT", createCognito);
-  const cognitoUserPoolId = readEnv("COGNITO_USER_POOL_ID", "")!;
-  const cognitoUserPoolClientId = readEnv("COGNITO_USER_POOL_CLIENT_ID", "")!;
-
-  if (!createCognito && !cognitoUserPoolId) {
-    throw new Error(
-      "COGNITO_USER_POOL_ID is required when CREATE_COGNITO=false (copy it from the CfnOutputs of the first deploy).",
-    );
-  }
-  if (!createCognitoClient && !cognitoUserPoolClientId) {
-    throw new Error(
-      "COGNITO_USER_POOL_CLIENT_ID is required when CREATE_COGNITO_CLIENT=false (copy it from the CfnOutputs of the client deploy).",
-    );
-  }
-  if (createCognito && !createCognitoClient) {
-    throw new Error(
-      "CREATE_COGNITO_CLIENT must be true when CREATE_COGNITO=true because an imported client cannot belong to a newly created pool.",
-    );
-  }
-
+  // Identity resources are owned by the persistent `BodasIdentityStack`
+  // (spec 001-unified-auth-access). This ephemeral stack consumes its exports
+  // via `Fn::ImportValue` — no Cognito create/import configuration lives here.
   const cfg: AppConfig = {
     stackName: readEnv("STACK_NAME", "BodasInfrastructureIacStack")!,
     awsEnv: {
@@ -143,14 +92,6 @@ export function getAppConfig(): AppConfig {
     },
     appName,
     devMode,
-    createCognito,
-    createCognitoClient,
-    cognitoUserPoolId,
-    cognitoUserPoolClientId,
-    userPoolName: readEnv("COGNITO_USER_POOL_NAME", `${appName}-user-pool`)!,
-    userPoolClientName: readEnv("COGNITO_USER_POOL_CLIENT_NAME", `${appName}-app-client`)!,
-    userPoolRemovalPolicy,
-    userPoolClientDisableOAuth: readBooleanEnv("COGNITO_USER_POOL_CLIENT_DISABLE_OAUTH", true),
     vpcMaxAzs,
     vpcNatGateways: readNumberEnv("VPC_NAT_GATEWAYS", 1),
     vpcAvailabilityZones: readCsvEnv(
