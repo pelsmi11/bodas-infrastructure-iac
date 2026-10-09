@@ -257,7 +257,9 @@ ECS Cluster "bodas-cluster"
 Fargate Task Definition "bodas-backend-task"
   ├─ CPU: 512 (0.5 vCPU), Memory: 1024 MB
   ├─ Execution role: ECR pull, CloudWatch logs write, SSM Parameter Store read (GetParameter with decryption)
-  ├─ Task role: S3 GetObject / HeadObject on photos bucket
+  ├─ Task role: ALREADY CREATED as `BackendTaskRole` (`lib/constructs/backend-task-role.ts`, output `BackendTaskRoleArn`):
+  │   s3:PutObject + s3:GetObject on `<photos bucket>/uploads/*` — PutObject is required because
+  │   presigned PUT URLs carry the signer's permissions; GetObject also covers HeadObject
   ├─ Container "spring-boot"
   │   ├─ image: <ECR placeholder URI>
   │   ├─ port: 8080
@@ -284,7 +286,7 @@ Application Load Balancer "bodas-alb"
   │   └─ forward to Target Group
   └─ Target Group "bodas-backend-tg"
       ├─ port 8080, HTTP
-      ├─ health check: /actuator/health, expected 200, interval 30s
+      ├─ health check: /actuator/health/liveness, expected 200, interval 30s (public, independent of DB/Redis — never /actuator/health, which would recycle every task on a Neon/Redis blip)
       └─ deregistration delay: 30s
 
 ECS Service "bodas-backend-service"
@@ -316,6 +318,8 @@ dbUrl:                      "jdbc:postgresql://..."
 dbUsername:                 "neondb_owner"
 dbParameterName:            "/bodas/backend/db"
 ```
+
+**Credentials prerequisite (gap 3, open):** the backend's `application.yml` pins `spring.cloud.aws.credentials.profile.name: ${AWS_PROFILE}`; on Fargate there is no profile, so the SDK never reaches the task role. Move that setting to `application-dev.yml` before deploying.
 
 **New parameter in `security.ts`:** Add a second SSM SecureString parameter `/bodas/backend/db` following the Phase 3 create/import pattern (the value is set manually post-deploy via `aws ssm put-parameter --type SecureString --overwrite`).
 

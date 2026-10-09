@@ -11,6 +11,7 @@ npm install          # Install deps (also loads dotenv for local .env)
 npm run build        # TypeScript compile (tsc --noEmit)
 npm run synth        # Generate CloudFormation template (cdk synth)
 npm run diff         # Compare local stack against deployed
+npm test             # Jest + aws-cdk-lib/assertions (test/*.test.ts, constructs synthesized in isolation, no .env needed)
 npx cdk deploy       # Deploy stack
 npx cdk destroy      # Delete stack (S3 bucket is RETAINed)
 ```
@@ -20,7 +21,7 @@ npx cdk destroy      # Delete stack (S3 bucket is RETAINed)
 - `bin/bodas-infrastructure-iac.ts` — CDK app entry point (imports dotenv/config)
 - `lib/bodas-infrastructure-iac-stack.ts` — Single CDK stack, instantiates all 6 constructs + CfnOutputs
 - `lib/config.ts` — `getAppConfig()` reads `.env` via dotenv, returns typed `AppConfig`
-- `lib/constructs/` — 6 constructs: networking, cache, storage, security, identity, ssm-tunnel
+- `lib/constructs/` — 7 constructs: networking, cache, storage, security, identity, ssm-tunnel, backend-task-role
 - `doc/memory/` — Progressive memory (INDEX.md, TEMPLATE.md, dated entries)
 - `.opencode/skills/learning-saa-c03/` — SAA-C03 study assistant skill
 
@@ -42,7 +43,7 @@ npx cdk destroy      # Delete stack (S3 bucket is RETAINed)
 
 ## What This Repo Does NOT Include
 
-No CI/CD, no tests, no linters, no formatters. This is pure IaC.
+No CI/CD, no linters, no formatters. Tests exist only for constructs with logic worth asserting (IAM scope); test files import from `@jest/globals` because tsconfig restricts `types` to `node`.
 
 ---
 

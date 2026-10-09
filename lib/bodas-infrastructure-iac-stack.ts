@@ -7,6 +7,7 @@ import { Storage } from "./constructs/storage";
 import { Security } from "./constructs/security";
 import { Identity } from "./constructs/identity";
 import { SsmTunnel } from "./constructs/ssm-tunnel";
+import { BackendTaskRole } from "./constructs/backend-task-role";
 
 export class BodasInfrastructureIacStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props?: cdk.StackProps) {
@@ -32,6 +33,10 @@ export class BodasInfrastructureIacStack extends cdk.Stack {
       createBucket: config.createPhotosBucket,
       bucketName: config.photosBucketName,
       corsAllowedOrigins: config.corsAllowedOrigins,
+    });
+
+    const backendTaskRole = new BackendTaskRole(this, "BackendTaskRole", {
+      photosBucket: storage.photosBucket,
     });
 
     const security = new Security(this, "Security", {
@@ -77,6 +82,10 @@ export class BodasInfrastructureIacStack extends cdk.Stack {
     });
     new cdk.CfnOutput(this, "S3BucketName", {
       value: storage.bucketName,
+    });
+    new cdk.CfnOutput(this, "BackendTaskRoleArn", {
+      value: backendTaskRole.role.roleArn,
+      description: "ECS task role for the backend (Phase 5 task definition)",
     });
     new cdk.CfnOutput(this, "WebhookParameterName", {
       value: security.parameterName,
