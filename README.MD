@@ -213,7 +213,7 @@ Importante: los demas recursos respetan sus variables `*_REMOVAL_POLICY`. Para a
 | `SSM_TUNNEL_HOST_INSTANCE_TYPE` | Tipo de instancia para el host de tunel. | `t4g.nano` |
 | `CREATE_PHOTOS_BUCKET` | Crea el bucket o referencia uno existente. | `true` |
 | `PHOTOS_BUCKET_NAME` | Nombre del bucket de fotos. | `bodas-fotos-storage-123456789012` |
-| `PHOTOS_BUCKET_CORS_ALLOWED_ORIGINS` | Origenes CORS separados por coma. | `http://localhost:5173,https://bodas.pelsmi.website` |
+| `PHOTOS_BUCKET_CORS_ALLOWED_ORIGINS` | Origenes CORS separados por coma. | `http://localhost:5173,https://bodas.aws.pelsmi11.website` |
 | `MODERATION_WEBHOOK_SECRET_NAME` | Nombre del secret en Secrets Manager. | `bodas/backend/moderation-webhook` |
 | `MODERATION_WEBHOOK_SECRET_JSON_KEY` | Key JSON generada dentro del secret. | `MODERATION_WEBHOOK_SECRET` |
 | `MODERATION_WEBHOOK_SECRET_REMOVAL_POLICY` | Politica al borrar el secret. | `DESTROY` o `RETAIN` |

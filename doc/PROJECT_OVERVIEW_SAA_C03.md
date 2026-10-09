@@ -51,7 +51,7 @@ The architecture intentionally exercises a wide range of AWS services that appea
                                    │ HTTPS
                                    ▼
                         ┌─────────────────────┐
-                        │   CloudFront (CDN)  │  bodas.pelsmi.website
+                        │   CloudFront (CDN)  │  bodas.aws.pelsmi11.website
                         │   + ACM cert        │  (Phase 6 + 7)
                         │  2 origins by path  │
                         └─────┬──────────┬────┘
@@ -104,7 +104,7 @@ The architecture intentionally exercises a wide range of AWS services that appea
         └──────┬──────┘         └──────────────────────┘
                │ HTTP POST + X-Webhook-Secret
                ▼
-        (back through bodas.pelsmi.website/api/* → CloudFront → ALB
+        (back through bodas.aws.pelsmi11.website/api/* → CloudFront → ALB
          → Spring Boot /api/v1/webhooks/moderation)
 ```
 
@@ -121,13 +121,12 @@ The IaC and workers are intentionally separate repos. CDK handles "horizontal" i
 
 ### 2.3 Domain and DNS Strategy
 
-- **Root domain:** `pelsmi.website` (registered at a third-party registrar, not at Route 53).
-- **Hosted zone:** Created in Route 53 by CDK (Phase 7).
-- **Name servers:** Copied from the CDK `CfnOutput` and pasted into the registrar's "Custom DNS" setting.
+- **Root domain:** `pelsmi11.website`, DNS hosted on Cloudflare (not Route 53). It stays there.
+- **Hosted zone:** `aws.pelsmi11.website` in Route 53 (already exists, created manually). Cloudflare delegates the `aws.` subdomain to it via NS records. CDK imports it (Phase 7); it never creates or deletes it.
 - **Single subdomain (architecture decision, see `PHASES_PLAN.md` Phase 6):**
-  - `bodas.pelsmi.website` → CloudFront distribution (Phase 6). One distribution, two origins routed by path pattern: `/*` (default) → S3 frontend bucket via OAC; `/api/*` → ALB custom origin with `CachingDisabled` + `AllViewerExceptHostHeader`.
+  - `bodas.aws.pelsmi11.website` → CloudFront distribution (Phase 6). One distribution, two origins routed by path pattern: `/*` (default) → S3 frontend bucket via OAC; `/api/*` → ALB custom origin with `CachingDisabled` + `AllViewerExceptHostHeader`.
   - The ALB has **no public subdomain of its own** — it is only reached through CloudFront. This replaces the earlier two-subdomain design (`app.` + `api.`), putting CloudFront (Shield Standard, optional WAF) in front of the API too, and eliminating CORS entirely (frontend and API share the same origin).
-- **Certificate:** Single-name ACM cert `bodas.pelsmi.website` in `us-east-1`, validated via DNS. No wildcard needed. (Exam trap: CloudFront requires certificates in us-east-1.)
+- **Certificate:** Single-name ACM cert `bodas.aws.pelsmi11.website` in `us-east-1`, validated via DNS. No wildcard needed. (Exam trap: CloudFront requires certificates in us-east-1.)
 
 ---
 
@@ -137,13 +136,13 @@ The IaC and workers are intentionally separate repos. CDK handles "horizontal" i
 
 **State management:** Zustand with the `persist` middleware. The guest UUID is stored in `localStorage` under the key `petals-session`. The UUID is generated on first load via `crypto.randomUUID()` and reused thereafter.
 
-**API client:** `axios` instance configured with `baseURL: import.meta.env.VITE_BODAS_API_URL`. Default `http://localhost:8080/api` in local dev. The production build will set this to `https://bodas.pelsmi.website/api` (same origin as the SPA — no CORS).
+**API client:** `axios` instance configured with `baseURL: import.meta.env.VITE_BODAS_API_URL`. Default `http://localhost:8080/api` in local dev. The production build will set this to `https://bodas.aws.pelsmi11.website/api` (same origin as the SPA — no CORS).
 
 **Real-time updates:** Server-Sent Events (SSE) from `GET /api/v1/events/{token}/stream`. The browser uses the native `EventSource` API. On `new-photo` events, the photo wall prepends the new image to the gallery with a "hero reveal" animation.
 
 **Upload flow:** The user selects a file (or captures with the rear camera on mobile via `<input type="file" capture="environment">`). The frontend calls `POST /api/v1/photos/presigned-url` with `{ eventToken, guestUuid, fileName, contentType }`. The backend returns `{ uploadUrl, s3Key }`. The browser then `PUT`s the file directly to S3 using the presigned URL (10-minute TTL). On success, the frontend calls `POST /api/v1/photos/confirm` with the `s3Key`. The backend validates the S3 object (exists, size, MIME) and creates a `Photo` entity in `PENDING` status.
 
-**QR code:** Generated using `qrcode.react`. Encodes `https://bodas.pelsmi.website/event/{token}/upload` (or `localhost` in dev). On mobile, the guest scans the QR with their native camera; the browser opens the URL; the upload flow starts.
+**QR code:** Generated using `qrcode.react`. Encodes `https://bodas.aws.pelsmi11.website/event/{token}/upload` (or `localhost` in dev). On mobile, the guest scans the QR with their native camera; the browser opens the URL; the upload flow starts.
 
 **Deployment:** Static build (`dist/`) synced to S3 via `aws s3 sync`. CloudFront serves with HTTPS redirect.
 
@@ -162,7 +161,9 @@ Authenticated endpoints (Cognito JWT, role `ADMIN`):
 - `/admin/photos/**` — list pending, view, update status, batch moderate, batch soft-delete.
 - `/admin/users/**` — list, view, list devices, set role, block/unblock devices.
 
-**Persistence:** JPA entities with Hibernate (`ddl-auto: validate` to ensure schema matches Flyway-managed migrations). 4 tables: `users`, `user_devices`, `events`, `photos`. PG native enums for `moderation_status`, `event_status`, `user_role`. JSON column `moderation_details` on `photos` for the moderation reason and source.
+**Persistence:** JPA entities with Hibernate (`ddl-auto: validate` to ensure schema matches Flyway-managed migrations). 4 implemented tables: `users`, `user_devices`, `events`, `photos`. PG native enums for `moderation_status`, `event_status`, `user_role`. JSON column `moderation_details` on `photos` for the moderation reason and source.
+
+**Planned guest membership model:** A future authentication specification will add an `event_participants` many-to-many relationship between `users` and `events`, with a unique `(event_id, user_id)` pair and participation timestamps. The relationship records event membership before a guest uploads a photo, so post-login routing never has to infer membership from `photos`. The browser `guestUuid` remains owned by `user_devices`; after Cognito sign-in, the backend merges that device with the user identified by the JWT `sub` and then creates or refreshes the participation. Cognito groups determine authorization (`ADMIN` versus normal guest), while `event_participants` determines which event or events the user can enter. This is planned design only; no table, migration, session/bootstrap endpoint, or frontend authentication flow has been implemented yet.
 
 **Real-time pipeline:**
 1. Lambda POSTs to `/webhooks/moderation` with `X-Webhook-Secret` header.
@@ -198,7 +199,7 @@ Authenticated endpoints (Cognito JWT, role `ADMIN`):
 
 **Webhook secret:** Read from SSM Parameter Store (SecureString `/bodas/backend/moderation-webhook`, `ssm:GetParameter` with `WithDecryption: true`) via `SecretsProvider.getWebhookSecret()` — migrated from Secrets Manager in Phase 3 ($0 vs $0.40/month). Cached in memory for the lifetime of the container to minimize API calls.
 
-**Webhook URL (prod):** `https://bodas.pelsmi.website/api/v1/webhooks/moderation` (HTTPS, public). The Lambda is **not** in the VPC, so it cannot use an internal ALB. The secret header provides authentication.
+**Webhook URL (prod):** `https://bodas.aws.pelsmi11.website/api/v1/webhooks/moderation` (HTTPS, public). The Lambda is **not** in the VPC, so it cannot use an internal ALB. The secret header provides authentication.
 
 ### 3.4 Infrastructure (AWS CDK v2)
 
@@ -237,12 +238,12 @@ Authenticated endpoints (Cognito JWT, role `ADMIN`):
 ### 4.1 Happy Path: Guest Uploads a Photo
 
 ```
-[1] Guest opens https://bodas.pelsmi.website/event/{token}/upload in mobile browser
+[1] Guest opens https://bodas.aws.pelsmi11.website/event/{token}/upload in mobile browser
     └─▶ Frontend reads petals-session from localStorage; if empty, generates UUID
     └─▶ Frontend shows upload UI
 
 [2] Guest selects a photo (camera capture or file picker)
-    └─▶ Frontend calls POST https://bodas.pelsmi.website/api/v1/photos/presigned-url
+    └─▶ Frontend calls POST https://bodas.aws.pelsmi11.website/api/v1/photos/presigned-url
         body: { eventToken, guestUuid, fileName, contentType }
         headers: { Authorization: <Cognito JWT, optional for guests> }
     └─▶ Spring Boot:
@@ -273,7 +274,7 @@ Authenticated endpoints (Cognito JWT, role `ADMIN`):
         ├─ Parse detail.bucket.name, detail.object.key
         ├─ rekognition.DetectModerationLabelsCommand({ Image: { S3Object: { Bucket, Name } }, MinConfidence: 55 })
         ├─ Apply DEFAULT_POLICY thresholds
-        └─ POST https://bodas.pelsmi.website/api/v1/webhooks/moderation
+        └─ POST https://bodas.aws.pelsmi11.website/api/v1/webhooks/moderation
             body: { s3Key, isApproved: true|false, reason: "..." }
             headers: { X-Webhook-Secret: <from SSM Parameter Store> }
 
@@ -349,9 +350,9 @@ Same as above until step 6, then:
 
 ### 5.3 DNS and TLS
 
-- **Route 53 hosted zone** for `pelsmi.website` (Phase 7).
-- **Single-name ACM cert** `bodas.pelsmi.website` in `us-east-1` (Phase 7). DNS-validated automatically by CDK. No wildcard needed (single-domain design).
-- **DNS routing:** one A-record Alias — `bodas.pelsmi.website` → CloudFront distribution. The distribution routes `/api/*` to the ALB origin and everything else to the S3 frontend origin.
+- **Route 53 hosted zone** `aws.pelsmi11.website` (pre-existing, delegated from Cloudflare; imported by CDK in Phase 7).
+- **Single-name ACM cert** `bodas.aws.pelsmi11.website` in `us-east-1` (Phase 7). DNS-validated automatically by CDK. No wildcard needed (single-domain design).
+- **DNS routing:** one A-record Alias — `bodas.aws.pelsmi11.website` → CloudFront distribution. The distribution routes `/api/*` to the ALB origin and everything else to the S3 frontend origin.
 - **ALB exposure:** no public DNS record; reached only through CloudFront. Ingress on the `AlbSecurityGroup` should be tightened to the CloudFront managed prefix list once Phase 6 is live (see `PHASES_PLAN.md` Phase 5 note).
 - **TLS termination:** at CloudFront (viewer side, `REDIRECT_TO_HTTPS` on both behaviors). CloudFront→ALB can use HTTP or a CloudFront-issued origin cert; the ALB 443 listener with ACM is only needed when testing the ALB directly in dev (`ENABLE_HTTPS=true`).
 
@@ -359,11 +360,11 @@ Same as above until step 6, then:
 
 | From | To | Protocol | Port | Mechanism |
 |---|---|---|---|---|
-| Guest browser | CloudFront | HTTPS | 443 | Public DNS (`bodas.pelsmi.website`), ACM cert |
+| Guest browser | CloudFront | HTTPS | 443 | Public DNS (`bodas.aws.pelsmi11.website`), ACM cert |
 | Admin browser | CloudFront | HTTPS | 443 | Public DNS, ACM cert |
 | CloudFront | S3 frontend | HTTPS | 443 | `/*` behavior, OAC, signed |
 | CloudFront | ALB | HTTP/HTTPS | 80/443 | `/api/*` behavior, custom origin |
-| Lambda | CloudFront → ALB | HTTPS | 443 | Public URL `bodas.pelsmi.website/api/*` (Lambda is not in the VPC) |
+| Lambda | CloudFront → ALB | HTTPS | 443 | Public URL `bodas.aws.pelsmi11.website/api/*` (Lambda is not in the VPC) |
 | ALB | Fargate | HTTP | 8080 | SG reference |
 | Fargate | S3 photos | HTTPS | 443 | Gateway endpoint (or NAT) |
 | Fargate | Neon Postgres | TCP | 5432 | NAT → EIP → Neon whitelist |
@@ -604,7 +605,7 @@ The AWS Certified Solutions Architect — Associate (SAA-C03) exam has 4 domains
 
 ### Key SAA-C03 Exam Traps Covered
 
-- **ACM certificate region:** CloudFront certs must be in `us-east-1` (N. Virginia). This project uses one single-name cert (`bodas.pelsmi.website`) in us-east-1 on the CloudFront distribution — the only public entry point, since the ALB sits behind CloudFront as an origin. (A wildcard would only be needed if multiple subdomains were exposed.)
+- **ACM certificate region:** CloudFront certs must be in `us-east-1` (N. Virginia). This project uses one single-name cert (`bodas.aws.pelsmi11.website`) in us-east-1 on the CloudFront distribution — the only public entry point, since the ALB sits behind CloudFront as an origin. (A wildcard would only be needed if multiple subdomains were exposed.)
 - **NAT Gateway vs NAT Instance:** NAT Gateway is managed, highly available, and the default for production. This project uses NAT Gateway.
 - **S3 OAC vs OAI:** OAC is the modern (2022+) replacement for OAI, supports SSE-KMS, and is required for all new distributions. This project uses OAC.
 - **SQS vs SNS:** SQS for durable message queuing (used here), SNS for pub/sub fan-out (not used; Redis used instead).
@@ -693,7 +694,7 @@ npx cdk destroy --profile bodas-dev
 | SSE clients don't receive new photos | Redis listener not running | Check `app.redis.listener.enabled=true`; restart Spring Boot |
 | ALB health check fails | Task not started or `/actuator/health` not exposed | Check ECS task logs in CloudWatch |
 | CloudFront returns 403 on SPA paths | SPA fallback not configured | Verify custom error responses (404 → /index.html) |
-| DNS resolution fails for new subdomains | NS not propagated | Wait 24-48 hours; verify NS with `dig NS pelsmi.website` |
+| DNS resolution fails for new subdomains | NS not propagated | Wait 24-48 hours; verify delegation with `nslookup -type=NS aws.pelsmi11.website` (must list the 4 `awsdns-*` servers) |
 
 ### 10.3 Backup and Recovery
 
@@ -712,7 +713,7 @@ npx cdk destroy --profile bodas-dev
 - Phase 4: Implement RBAC and SSM Parameter Store sync in `bodas-backend-core`.
 - Phase 5: Deploy ECS + ALB + ECR.
 - Phase 6: Deploy S3 + CloudFront (two origins: SPA + `/api/*` → ALB).
-- Phase 7: Provision Route 53 hosted zone and the `bodas.pelsmi.website` ACM cert; update registrar NS.
+- Phase 7: Request the `bodas.aws.pelsmi11.website` ACM cert in the imported `aws.pelsmi11.website` zone (no NS change needed).
 
 ### 11.2 Near-Term (Phases 8, 9, 10)
 

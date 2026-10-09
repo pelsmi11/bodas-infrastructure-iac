@@ -26,7 +26,7 @@
 - [x] **Phase 1** — Refactor IaC into modular constructs — `bodas-infrastructure-iac` — Domain 1 (Resilient)
 - [x] **Phase 2** — Networking hardening (SGs, NAT EIP) — `bodas-infrastructure-iac` — Domain 1 + 3 (Security)
 - [x] **Phase 3** — Always-alive layer (Cognito create/import + secrets → SSM Parameter Store) — `bodas-infrastructure-iac` — Domain 1 (Security) + 4 (Cost) — deployed 2026-07-06; pool orphaned via `DELETE_SKIPPED` and imported by ID
-- [ ] **Phase 4** — Backend RBAC + SSM Parameter Store sync — `bodas-backend-core` — Domain 3 (Security) — can run in parallel
+- [x] **Phase 4** — Backend RBAC + SSM Parameter Store sync — `bodas-backend-core` (+ worker) — Domain 3 (Security) — closed 2026-10-05
 - [ ] **Phase 5** — Compute backend (ECR + ECS Fargate + ALB) — `bodas-infrastructure-iac` — Domain 1 + 2 (Compute)
 - [ ] **Phase 6** — Frontend hosting (S3 + CloudFront two-origin + OAC) — `bodas-infrastructure-iac` — Domain 2 (Network) + 5 (Storage)
 - [ ] **Phase 7** — DNS + ACM (Route 53 + single-name cert) — `bodas-infrastructure-iac` — Domain 2 (Network) + 3 (Security)
@@ -200,7 +200,16 @@ copy `CognitoUserPoolClientId`, then set `CREATE_COGNITO_CLIENT=false`.
 
 ---
 
-## Phase 4 — Backend RBAC + SSM Parameter Store Sync (parallel, in `bodas-backend-core`)
+## Phase 4 — Backend RBAC + SSM Parameter Store Sync (parallel, in `bodas-backend-core`) ✅
+
+> **Closed 2026-10-05.** As implemented (differs slightly from the original design below):
+> - RBAC is a URL rule (`/api/v1/admin/**` → `hasRole("ADMIN")`) fed by `web/auth/CognitoJwtAuthenticationConverter` (`cognito:groups` `ADMIN` → `ROLE_ADMIN`), not per-method `@PreAuthorize`. Cognito groups are `ADMIN` and `GUEST` (uppercase) in pool `us-east-1_bnuHBviNs`.
+> - Backend imports the secret with `spring.config.import: aws-parameterstore:/bodas/backend/` (key `moderation-webhook`); `WebhookController.secureEquals` rejects a null/blank expected secret.
+> - The SAM worker was migrated off Secrets Manager (which held no secret) to the same SSM SecureString (`PARAMETER_NAME`, `ssm:GetParameter`), and its runtime bumped to `nodejs24.x`.
+> - `spring-boot-starter-websocket` removed.
+> - Verified end-to-end locally: `sam local invoke` → SSM → Rekognition → backend webhook accepted the secret (404 only because the test photo is not in the DB); empty/wrong/missing header → 401.
+> - **Phase 5 carry-over:** the Fargate task role needs `ssm:GetParametersByPath` (and `ssm:GetParameter`) on `arn:aws:ssm:<region>:<account>:parameter/bodas/backend*` because the Spring Cloud AWS import reads by path.
+
 
 **Goal:** Close two Well-Architected Security gaps in the Spring Boot backend:
 1. Implement real role-based access control on `/api/v1/admin/**` endpoints.
@@ -271,7 +280,7 @@ Application Load Balancer "bodas-alb"
   │   └─ if !ENABLE_HTTPS: forward to Target Group
   │   └─ if ENABLE_HTTPS: redirect 301 → HTTPS
   ├─ Listener 443 (only if ENABLE_HTTPS):
-  │   ├─ certificates: ACM bodas.pelsmi.website (from Phase 7, shared with CloudFront — see Phase 6 "Architecture decision: single domain")
+  │   ├─ certificates: ACM bodas.aws.pelsmi11.website (from Phase 7, shared with CloudFront — see Phase 6 "Architecture decision: single domain")
   │   └─ forward to Target Group
   └─ Target Group "bodas-backend-tg"
       ├─ port 8080, HTTP
@@ -302,7 +311,7 @@ enableHttps:                false  // dev: HTTP only
 enableAutoscaling:          false  // dev: desiredCount=1 only
 minCapacity:                1
 maxCapacity:                1
-apiDomainName:              "bodas.pelsmi.website"  // shared with the frontend; the ALB has no public subdomain of its own — see Phase 6 architecture decision
+apiDomainName:              "bodas.aws.pelsmi11.website"  // shared with the frontend; the ALB has no public subdomain of its own — see Phase 6 architecture decision
 dbUrl:                      "jdbc:postgresql://..."
 dbUsername:                 "neondb_owner"
 dbParameterName:            "/bodas/backend/db"
@@ -358,7 +367,7 @@ aws ecs update-service \
 
 **New construct:** `lib/constructs/frontend-hosting.ts`
 
-### Architecture decision: single domain (`bodas.pelsmi.website`), not `app.` / `api.` subdomains
+### Architecture decision: single domain (`bodas.aws.pelsmi11.website`), not `app.` / `api.` subdomains
 
 The original design (this doc, earlier draft) split the frontend and API onto two subdomains (`app.pelsmi.website` for CloudFront, `api.pelsmi.website` directly on the ALB). That was revisited and replaced by **one CloudFront distribution with two origins**, routed by path pattern:
 
@@ -420,8 +429,8 @@ CloudFront Distribution (only if ENABLE_CLOUDFRONT)
   │   ├─ 404 → /index.html (200)
   │   └─ 403 → /index.html (200)
   ├─ defaultRootObject: index.html
-  ├─ viewerCertificate: ACM bodas.pelsmi.website (us-east-1, from Phase 7)
-  ├─ alternateDomainNames: [bodas.pelsmi.website] (if ENABLE_HTTPS)
+  ├─ viewerCertificate: ACM bodas.aws.pelsmi11.website (us-east-1, from Phase 7)
+  ├─ alternateDomainNames: [bodas.aws.pelsmi11.website] (if ENABLE_HTTPS)
   ├─ webAclId: WAF ACL (if Phase 9 active)
   ├─ priceClass: PRICE_CLASS_100 (NA + EU only, cheaper)
   └─ removalPolicy: DESTROY (dev)
@@ -431,7 +440,7 @@ CloudFront Distribution (only if ENABLE_CLOUDFRONT)
 
 ```typescript
 frontendBucketName:         "bodas-frontend-<account>"
-domainName:                 "bodas.pelsmi.website"  // shared by frontend and API — see architecture decision
+domainName:                 "bodas.aws.pelsmi11.website"  // shared by frontend and API — see architecture decision
 apiPathPattern:             "/api/*"
 enableCloudFront:           false  // dev: skip CloudFront, use S3 directly (and hit the ALB's own DNS for the API)
 ```
@@ -455,59 +464,58 @@ enableCloudFront:           false  // dev: skip CloudFront, use S3 directly (and
 
 ## Phase 7 — DNS + ACM (Route 53 + Single-Name Certificate)
 
-**Goal:** Provision the public hosted zone for `pelsmi.website` and request a TLS certificate for `bodas.pelsmi.website`, then create a single Alias record pointing that hostname to the Phase 6 CloudFront distribution (which fronts both the frontend and, via `/api/*`, the ALB). This phase "activates" the HTTPS flags in Phases 5 and 6.
+**Goal:** Import the existing public hosted zone `aws.pelsmi11.website` and request a TLS certificate for `bodas.aws.pelsmi11.website`, then create a single Alias record pointing that hostname to the Phase 6 CloudFront distribution (which fronts both the frontend at `/` and, via `/api/*`, the ALB). This phase "activates" the HTTPS flags in Phases 5 and 6.
+
+**DNS ownership (decided 2026-10-05):** the root domain `pelsmi11.website` stays on Cloudflare. Cloudflare delegates the subdomain `aws.pelsmi11.website` (NS records) to a Route 53 hosted zone that already exists (`Z067826628UTVN6I1J91K`, created manually, verified resolving via public DNS). CDK must **import** this zone (`HostedZone.fromHostedZoneAttributes`), never create or delete it, and the parent nameservers are never changed. The zone is part of the always-alive layer ($0.50/month).
 
 **New construct:** `lib/constructs/dns-certificates.ts`
 
 **AWS resources:**
 
 ```
-Route 53 Hosted Zone "pelsmi.website"
-  └─ type: PUBLIC
+Route 53 Hosted Zone "aws.pelsmi11.website"   (IMPORTED, not created)
+  └─ HostedZone.fromHostedZoneAttributes({ hostedZoneId, zoneName })
 
-ACM Certificate "bodas-pelsmi-website"
-  ├─ domainName: bodas.pelsmi.website          // single name — no wildcard needed (single-domain routing, see Phase 6)
-  ├─ validation: DNS (Route 53 creates the validation records automatically)
+ACM Certificate "bodas-aws-pelsmi11-website"
+  ├─ domainName: bodas.aws.pelsmi11.website     // single name — no wildcard needed (single-domain routing, see Phase 6)
+  ├─ validation: DNS (CDK creates the validation CNAME in the imported zone)
   ├─ region: us-east-1 (required for CloudFront)
   └─ removalPolicy: DESTROY (dev)
 
-A Record Alias "bodas.pelsmi.website"
-  └─ target: CloudFront distribution (from Phase 6 — frontend + API, single origin group for DNS purposes)
+A Record Alias "bodas.aws.pelsmi11.website"
+  └─ target: CloudFront distribution (from Phase 6 — `/` → S3 SPA, `/api/*` → ALB)
 ```
 
 **New env vars in `config.ts`:**
 
 ```typescript
-domainName:                 "pelsmi.website"
-appSubdomain:               "bodas"           // -> bodas.pelsmi.website, shared by frontend and API
-enableDns:                  false  // disable until registrar NS are updated
+hostedZoneName:             "aws.pelsmi11.website"
+hostedZoneId:               "Z067826628UTVN6I1J91K"
+appSubdomain:               "bodas"           // -> bodas.aws.pelsmi11.website, shared by frontend and API (/api/*)
+enableDns:                  false  // enable once Phase 6 (CloudFront) exists
 ```
 
 **Conditional wiring:**
 
-- `frontend-hosting.ts`: if `enableCloudFront=true`, use the ACM cert as `viewerCertificate` and `bodas.pelsmi.website` in `alternateDomainNames` for the CloudFront distribution (covers both the default S3 behavior and the `/api/*` ALB behavior — same distribution, same cert).
+- `frontend-hosting.ts`: if `enableCloudFront=true`, use the ACM cert as `viewerCertificate` and `bodas.aws.pelsmi11.website` in `alternateDomainNames` for the CloudFront distribution (covers both the default S3 behavior and the `/api/*` ALB behavior — same distribution, same cert).
 - `compute-backend.ts`: the ALB listener 443 only needs the cert if `enableHttps=true` is used to test the ALB directly (bypassing CloudFront) in dev; in the normal single-domain flow, TLS is terminated at CloudFront and CloudFront→ALB can use HTTP or a CloudFront-issued cert on the origin.
 
 **New CfnOutputs:**
 
-- `HostedZoneId`
-- `HostedZoneNameServers` (array of 4 NS records) — must be copied into the domain registrar (Namecheap, Google Domains, etc.)
+- `AppDomainName` (`bodas.aws.pelsmi11.website`)
+- `CertificateArn`
 
 **Manual post-deploy steps:**
 
-1. Deploy the stack. CDK creates the hosted zone and the ACM cert.
-2. The ACM cert starts in `PENDING_VALIDATION` state. CDK auto-creates the DNS validation records in Route 53.
-3. Wait for the ACM cert to reach `ISSUED` (typically 5-30 minutes, not the 5-48 hours of email validation).
-4. Copy the 4 Name Servers from the CfnOutput.
-5. Go to the domain registrar (where `pelsmi.website` is registered) and change the nameservers to the 4 AWS values.
-6. Wait for DNS propagation (5-48 hours for full propagation, but typically functional in 30-60 minutes).
-7. Test: `dig bodas.pelsmi.website` should resolve to CloudFront; `curl https://bodas.pelsmi.website/api/v1/...` should reach the backend through the `/api/*` behavior.
+1. Deploy the stack. CDK requests the ACM cert and writes its DNS validation record into the imported zone.
+2. Wait for the ACM cert to reach `ISSUED` (typically 5-30 minutes). No registrar or Cloudflare change is needed — delegation is already in place.
+3. Test: `nslookup bodas.aws.pelsmi11.website` should resolve to CloudFront; `curl https://bodas.aws.pelsmi11.website/api/v1/...` should reach the backend through the `/api/*` behavior.
 
 **SAA-C03 mapping:**
 - **Domain 2 (Network):** Route 53 as authoritative DNS, a single Alias record (free at AWS) for the whole app.
 - **Domain 3 (Security):** ACM for free TLS certificates, DNS validation, encryption in transit, TLS terminated once at the edge for both frontend and API.
 - **Exam trap:** Certificate for CloudFront must be in `us-east-1` (N. Virginia). Since a single hostname (not a wildcard) is used, this is a plain DNS-validated cert, not a wildcard.
-- **Reliability hardening (audit R3, see Phase 15):** attach a `CfnHealthCheck` to the `bodas.pelsmi.website` Alias record with `evaluateTargetHealth: true`, and configure a primary/secondary failover routing policy for cross-region DR.
+- **Reliability hardening (audit R3, see Phase 15):** attach a `CfnHealthCheck` to the `bodas.aws.pelsmi11.website` Alias record with `evaluateTargetHealth: true`, and configure a primary/secondary failover routing policy for cross-region DR.
 
 ---
 
@@ -521,7 +529,7 @@ enableDns:                  false  // disable until registrar NS are updated
 |---|---|---|
 | `PhotosBucketName` | `bodas-fotos-storage-<account>` | Already wired in samconfig.toml |
 | `WebhookParameterArn` | ARN of SSM parameter `/bodas/backend/moderation-webhook` (was `WebhookSecretArn` before Phase 3) | samconfig.toml must switch to the SSM ARN + `ssm:GetParameter` policy |
-| `WebhookUrl` | `https://bodas.pelsmi.website/api/v1/webhooks/moderation` | Requires Phase 7 (HTTPS) to be functional |
+| `WebhookUrl` | `https://bodas.aws.pelsmi11.website/api/v1/webhooks/moderation` | Requires Phase 7 (HTTPS) to be functional |
 | `CognitoUserPoolId` | `us-east-1_XXXXX` | Future use for admin user provisioning |
 | `CognitoUserPoolClientId` | `XXXXX` | Future use for admin client config |
 
@@ -531,7 +539,7 @@ The project owner confirmed separation of concerns: CDK manages global infrastru
 
 **Update required in `bodas-workers-serverless/samconfig.toml`:**
 
-Add `WebhookUrl="https://bodas.pelsmi.website/api/v1/webhooks/moderation"` to both dev and prod `parameter_overrides`. This requires Phase 7 to be deployed first (HTTPS endpoint must exist).
+Add `WebhookUrl="https://bodas.aws.pelsmi11.website/api/v1/webhooks/moderation"` to both dev and prod `parameter_overrides`. This requires Phase 7 to be deployed first (HTTPS endpoint must exist).
 
 **SAA-C03 mapping:** Domain 4 (Cross-stack references) — passing values between CloudFormation stacks via `Export/ImportValue` (in pure CFN) or via parameter overrides (in SAM importing CDK outputs).
 
@@ -849,7 +857,7 @@ cognitoMfaMode:           "optional"  // "optional" | "required" (prod)
    - **Restore-test schedule:** quarterly `RestoreTestingPlan` (AWS Backup restore testing feature) to validate recoverability (REL12-BP01, REL13-BP03).
 
 2. **Inline note in Phase 7 — Route 53 health checks + DNS failover (R3):**
-   In `lib/constructs/dns-certificates.ts` (Phase 7, when implemented), attach a `CfnHealthCheck` (HTTPS, path `/actuator/health` — routed through CloudFront's `/api/*` behavior to the ALB, since there's a single domain now) to the `bodas.pelsmi.website` Alias record, and set `evaluateTargetHealth: true`. Configure a **primary + secondary failover routing policy** pointing to a future `us-east-2` stack (active-passive, RTO 1h, RPO 1h via the cross-region backup from step 1).
+   In `lib/constructs/dns-certificates.ts` (Phase 7, when implemented), attach a `CfnHealthCheck` (HTTPS, path `/actuator/health` — routed through CloudFront's `/api/*` behavior to the ALB, since there's a single domain now) to the `bodas.aws.pelsmi11.website` Alias record, and set `evaluateTargetHealth: true`. Configure a **primary + secondary failover routing policy** pointing to a future `us-east-2` stack (active-passive, RTO 1h, RPO 1h via the cross-region backup from step 1).
 
 3. **Service-quota monitoring (R4):** in the `Monitoring` construct (Phase 10), add CloudWatch alarms on the `ServiceQuota` metric namespace for: Lambda concurrent executions (80% of 1000), ALB targets per region, ECS tasks per service, SQS in-flight messages, and Secrets Manager API rate. Auto-request a quota increase via an EventBridge rule → Lambda when threshold breaches.
 

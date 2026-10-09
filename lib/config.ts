@@ -107,7 +107,7 @@ export function getAppConfig(): AppConfig {
     photosBucketName: readEnv("PHOTOS_BUCKET_NAME", `${appName}-fotos-storage-${account}`)!,
     corsAllowedOrigins: readCsvEnv("PHOTOS_BUCKET_CORS_ALLOWED_ORIGINS", [
       "http://localhost:5173",
-      "https://bodas.pelsmi.website",
+      "https://bodas.aws.pelsmi11.website",
     ]),
     webhookParameterName: readEnv(
       "WEBHOOK_PARAMETER_NAME",

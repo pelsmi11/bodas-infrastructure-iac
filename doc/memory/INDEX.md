@@ -4,6 +4,8 @@ Progressive memory for `bodas-infrastructure-iac`. Newest first.
 
 <!-- Append new entries below as: - [YYYY-MM-DD — title](YYYY-MM-DD-slug.md) -->
 
+- [2026-10-05 — Phase 4 closed (RBAC + webhook secret in SSM on both ends)](2026-10-05-phase4-closed.md)
+- [2026-10-05 — App domain is bodas.aws.pelsmi11.website (imported Route 53 zone)](2026-10-05-app-domain-aws-pelsmi11.md)
 - [2026-09-14 — SAA-C03 D1 T1.2 learning record (Cognito auth)](2026-09-14-saa-d1-t1-2-cognito-auth.md)
 - [2026-09-14 — Persistent BodasIdentityStack (import-gated Cognito ownership)](2026-09-14-identity-stack-import.md)
 - [2026-09-08 — Guest-to-event participation model](2026-09-08-guest-event-participation.md)
