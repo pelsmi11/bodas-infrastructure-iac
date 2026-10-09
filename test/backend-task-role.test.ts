@@ -4,11 +4,27 @@ import { Match, Template } from "aws-cdk-lib/assertions";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import { BackendTaskRole } from "../lib/constructs/backend-task-role";
 
-function synth(): Template {
-  const stack = new cdk.Stack(new cdk.App(), "TestStack");
+function synth(parameterPath = "/bodas/backend"): Template {
+  const stack = new cdk.Stack(new cdk.App(), "TestStack", {
+    env: { account: "123456789012", region: "us-east-1" },
+  });
   const photosBucket = s3.Bucket.fromBucketName(stack, "Photos", "test-photos");
-  new BackendTaskRole(stack, "BackendTaskRole", { photosBucket });
+  new BackendTaskRole(stack, "BackendTaskRole", { photosBucket, parameterPath });
   return Template.fromStack(stack);
+}
+
+function statements(template: Template): any[] {
+  return Object.values(template.findResources("AWS::IAM::Policy")).flatMap(
+    (p: any) => p.Properties.PolicyDocument.Statement,
+  );
+}
+
+function statementFor(template: Template, prefix: string): any {
+  const matches = statements(template).filter((s) =>
+    [s.Action].flat().every((a: string) => a.startsWith(prefix)),
+  );
+  expect(matches).toHaveLength(1);
+  return matches[0];
 }
 
 describe("BackendTaskRole", () => {
@@ -25,22 +41,42 @@ describe("BackendTaskRole", () => {
     });
   });
 
-  test("allows presigned PUT/GET only under uploads/", () => {
-    const policies = synth().findResources("AWS::IAM::Policy");
-    const statements = Object.values(policies).flatMap(
-      (p: any) => p.Properties.PolicyDocument.Statement,
-    );
-
-    expect(statements).toHaveLength(1);
-    expect(statements[0].Effect).toBe("Allow");
-    expect(statements[0].Action).toEqual(["s3:PutObject", "s3:GetObject"]);
-    expect(JSON.stringify(statements[0].Resource)).toContain(":s3:::test-photos/uploads/*");
+  test("has exactly the S3 and SSM statements", () => {
+    expect(statements(synth())).toHaveLength(2);
   });
 
-  test("grants no delete or wildcard S3 actions", () => {
+  test("allows presigned PUT/GET only under uploads/", () => {
+    const s3Statement = statementFor(synth(), "s3:");
+
+    expect(s3Statement.Effect).toBe("Allow");
+    expect(s3Statement.Action).toEqual(["s3:PutObject", "s3:GetObject"]);
+    expect(JSON.stringify(s3Statement.Resource)).toContain(":s3:::test-photos/uploads/*");
+  });
+
+  test("reads SSM parameters only under the backend path", () => {
+    const ssmStatement = statementFor(synth(), "ssm:");
+
+    expect(ssmStatement.Effect).toBe("Allow");
+    expect(ssmStatement.Action).toEqual(["ssm:GetParametersByPath", "ssm:GetParameter"]);
+    expect(ssmStatement.Resource).toEqual([
+      { "Fn::Join": ["", ["arn:", { Ref: "AWS::Partition" }, ":ssm:us-east-1:123456789012:parameter/bodas/backend"]] },
+      { "Fn::Join": ["", ["arn:", { Ref: "AWS::Partition" }, ":ssm:us-east-1:123456789012:parameter/bodas/backend/*"]] },
+    ]);
+  });
+
+  test("normalizes leading/trailing slashes in the parameter path", () => {
+    const json = JSON.stringify(statementFor(synth("/bodas/backend/"), "ssm:").Resource);
+
+    expect(json).toContain(":parameter/bodas/backend\"");
+    expect(json).toContain(":parameter/bodas/backend/*\"");
+    expect(json).not.toContain("//");
+  });
+
+  test("grants no delete, write or wildcard actions", () => {
     const json = JSON.stringify(synth().toJSON());
 
-    expect(json).not.toContain("s3:DeleteObject");
-    expect(json).not.toContain('"s3:*"');
+    for (const forbidden of ["s3:DeleteObject", '"s3:*"', '"ssm:*"', "ssm:PutParameter", "kms:"]) {
+      expect(json).not.toContain(forbidden);
+    }
   });
 });

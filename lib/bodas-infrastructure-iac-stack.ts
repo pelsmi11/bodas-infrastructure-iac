@@ -37,6 +37,7 @@ export class BodasInfrastructureIacStack extends cdk.Stack {
 
     const backendTaskRole = new BackendTaskRole(this, "BackendTaskRole", {
       photosBucket: storage.photosBucket,
+      parameterPath: `/${config.appName}/backend`,
     });
 
     const security = new Security(this, "Security", {

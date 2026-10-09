@@ -1,9 +1,12 @@
+import * as cdk from "aws-cdk-lib";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import { Construct } from "constructs";
 
 export interface BackendTaskRoleProps {
   readonly photosBucket: s3.IBucket;
+  /** SSM path the backend imports at startup, e.g. "/bodas/backend". */
+  readonly parameterPath: string;
 }
 
 /**
@@ -29,6 +32,22 @@ export class BackendTaskRole extends Construct {
       new iam.PolicyStatement({
         actions: ["s3:PutObject", "s3:GetObject"],
         resources: [props.photosBucket.arnForObjects("uploads/*")],
+      }),
+    );
+
+    // spring.config.import: aws-parameterstore:<path>/ reads the whole path
+    // (webhook secret + spring.datasource.password). GetParametersByPath is
+    // authorized against the path ARN itself, GetParameter against each child.
+    // No kms:Decrypt: SecureStrings use the AWS-managed aws/ssm key.
+    const path = props.parameterPath.replace(/^\/+|\/+$/g, "");
+    const stack = cdk.Stack.of(this);
+    this.role.addToPolicy(
+      new iam.PolicyStatement({
+        actions: ["ssm:GetParametersByPath", "ssm:GetParameter"],
+        resources: [
+          stack.formatArn({ service: "ssm", resource: "parameter", resourceName: path }),
+          stack.formatArn({ service: "ssm", resource: "parameter", resourceName: `${path}/*` }),
+        ],
       }),
     );
   }

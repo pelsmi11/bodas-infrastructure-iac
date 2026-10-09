@@ -4,6 +4,7 @@ Progressive memory for `bodas-infrastructure-iac`. Newest first.
 
 <!-- Append new entries below as: - [YYYY-MM-DD — title](YYYY-MM-DD-slug.md) -->
 
+- [2026-10-09 — Phase 5 gap 3: default credential chain + DB password in SSM](2026-10-09-phase5-credentials-and-db-secret.md)
 - [2026-10-08 — Phase 5 prep: backend task role + liveness health check](2026-10-08-phase5-task-role-and-health.md)
 - [2026-10-05 — Phase 4 closed (RBAC + webhook secret in SSM on both ends)](2026-10-05-phase4-closed.md)
 - [2026-10-05 — App domain is bodas.aws.pelsmi11.website (imported Route 53 zone)](2026-10-05-app-domain-aws-pelsmi11.md)

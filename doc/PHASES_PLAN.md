@@ -100,7 +100,7 @@ lib/
 
 ## Phase 3 — Always-Alive Layer: Cognito Create/Import + Secrets → SSM Parameter Store
 
-> **Ordering note:** this phase must run **before Phase 5** — Phase 5's DB parameter design (`/bodas/backend/db`) depends on the create/import pattern and the Parameter Store migration introduced here.
+> **Ordering note:** this phase must run **before Phase 5** — Phase 5's DB parameter design (`/bodas/backend/spring.datasource.password`) depends on the create/import pattern and the Parameter Store migration introduced here.
 
 **Goal:** Extend the "bring-your-own" pattern already used by the photos bucket (`CREATE_PHOTOS_BUCKET=false` + import) to the remaining stateful resources: the **Cognito User Pool and App Client** (test users and the client ID survive the daily `cdk destroy`) and the **webhook secret** (stable value shared with the SAM worker). At the same time, migrate secrets from AWS Secrets Manager to **SSM Parameter Store standard-tier SecureString**, which is free. Resulting "always-alive" layer cost: **$0.50/month** (only the Route 53 hosted zone from Phase 7 — everything else is $0).
 
@@ -129,7 +129,7 @@ This follows AWS prescriptive guidance **WKLD.03** ("Use ephemeral secrets or a 
    - CDK **never creates** the parameter. CloudFormation cannot create SecureString parameters at all, and a String-placeholder-then-upgrade dance causes type drift. The parameter is created once by CLI (needed anyway to set the real value) and the construct only references it: `ssm.StringParameter.fromSecureStringParameterAttributes(this, "ModerationWebhookParameter", { parameterName })`.
    - Consequence: **no `CREATE_WEBHOOK_SECRET` flag exists** — there is nothing to create or orphan. The reference is lazy (it only builds an ARN), so deploy order vs `put-parameter` is irrelevant.
    - Exposes `webhookParameter` (`IStringParameter`), `parameterName`, `parameterArn` — the ARN is what Phase 5 uses for `grantRead` on the Fargate task role and the task-definition `secrets:` field.
-   - Same CLI-first pattern applies to the Phase 5 DB parameter `/bodas/backend/db`.
+   - Same CLI-first pattern applies to the Phase 5 DB parameter `/bodas/backend/spring.datasource.password`.
    - Naming: SSM parameter names use the leading-slash path convention (`/bodas/backend/...`), replacing the Secrets Manager `bodas/backend/...` names.
 
 3. **`lib/config.ts`** — new fields: `createCognito`, `createCognitoClient`, `cognitoUserPoolId`, `cognitoUserPoolClientId`, and `webhookParameterName` (replacing the three `moderationWebhookSecret*` fields). Validation requires each ID only when its corresponding CREATE flag is false. **`userPoolRemovalPolicy` defaults to `RETAIN` and is shared by the pool and App Client** — switching either resource to import mode removes it from the template without deleting it (env override `COGNITO_USER_POOL_REMOVAL_POLICY=DESTROY` remains for deliberate teardown).
@@ -256,23 +256,22 @@ ECS Cluster "bodas-cluster"
 
 Fargate Task Definition "bodas-backend-task"
   ├─ CPU: 512 (0.5 vCPU), Memory: 1024 MB
-  ├─ Execution role: ECR pull, CloudWatch logs write, SSM Parameter Store read (GetParameter with decryption)
+  ├─ Execution role: ECR pull + CloudWatch Logs write only (no secrets are injected by ECS)
   ├─ Task role: ALREADY CREATED as `BackendTaskRole` (`lib/constructs/backend-task-role.ts`, output `BackendTaskRoleArn`):
-  │   s3:PutObject + s3:GetObject on `<photos bucket>/uploads/*` — PutObject is required because
-  │   presigned PUT URLs carry the signer's permissions; GetObject also covers HeadObject
+  │   • s3:PutObject + s3:GetObject on `<photos bucket>/uploads/*` — PutObject is required because
+  │     presigned PUT URLs carry the signer's permissions; GetObject also covers HeadObject
+  │   • ssm:GetParametersByPath + ssm:GetParameter on `parameter/bodas/backend` and `parameter/bodas/backend/*`
+  │     — the backend imports the whole path itself (`aws-parameterstore:/bodas/backend/`); no kms:Decrypt (aws/ssm key)
   ├─ Container "spring-boot"
   │   ├─ image: <ECR placeholder URI>
   │   ├─ port: 8080
-  │   ├─ environment variables (plaintext):
-  │   │   SPRING_PROFILES_ACTIVE=prod
-  │   │   DB_URL, DB_USERNAME
-  │   │   S3_BUCKET_NAME
-  │   │   COGNITO_ISSUER_URI
-  │   │   AWS_REGION, REDIS_HOST, REDIS_PORT
-  │   │   MODERATION_SECRET_NAME
-  │   ├─ secrets (from SSM Parameter Store SecureString, injected as env vars at container start — see Phase 3):
-  │   │   DB_PASSWORD ← from parameter /bodas/backend/db
-  │   │   WEBHOOK_SECRET ← from existing parameter /bodas/backend/moderation-webhook
+  │   ├─ environment variables (plaintext, none secret):
+  │   │   SPRING_PROFILES_ACTIVE=prod, AWS_REGION
+  │   │   DB_URL (host/db/sslmode only — never user=/password=), DB_USERNAME=pelsmi
+  │   │   S3_BUCKET_NAME, COGNITO_ISSUER_URI, COGNITO_APP_CLIENT_ID
+  │   │   REDIS_HOST, REDIS_PORT, WEBHOOK_PARAMETER_PATH=/bodas/backend/, APP_CORS_ALLOWED_ORIGINS
+  │   ├─ secrets: NONE. Webhook secret and DB password are read at startup from SSM by the app via the task role.
+  │   │   Do NOT set AWS_PROFILE, DB_PASSWORD, WEBHOOK_SECRET.
   │   └─ logging: awslogs → /ecs/bodas-backend
 
 Application Load Balancer "bodas-alb"
@@ -314,34 +313,28 @@ enableAutoscaling:          false  // dev: desiredCount=1 only
 minCapacity:                1
 maxCapacity:                1
 apiDomainName:              "bodas.aws.pelsmi11.website"  // shared with the frontend; the ALB has no public subdomain of its own — see Phase 6 architecture decision
-dbUrl:                      "jdbc:postgresql://..."
-dbUsername:                 "neondb_owner"
-dbParameterName:            "/bodas/backend/db"
+dbUrl:                      "jdbc:postgresql://<neon-pooler-host>/aws-bodas?sslmode=require"
+dbUsername:                 "pelsmi"
 ```
 
-**Credentials prerequisite (gap 3, open):** the backend's `application.yml` pins `spring.cloud.aws.credentials.profile.name: ${AWS_PROFILE}`; on Fargate there is no profile, so the SDK never reaches the task role. Move that setting to `application-dev.yml` before deploying.
+**Credentials and secrets (gap 3, resolved 2026-10-09):** the backend no longer pins `spring.cloud.aws.credentials.profile.name`, so the SDK default chain reaches the ECS task role. Secrets live under `/bodas/backend/` (both SecureString, `aws/ssm`): `moderation-webhook` and `spring.datasource.password` (password of Neon role `pelsmi`, created manually with `aws ssm put-parameter`). Verified with a container that had no `~/.aws`, no `AWS_PROFILE` and no `DB_PASSWORD`. Neon: if an IP allowlist is enabled, add the NAT Elastic IP (`NatEipAllocationId` output).
 
-**New parameter in `security.ts`:** Add a second SSM SecureString parameter `/bodas/backend/db` following the Phase 3 create/import pattern (the value is set manually post-deploy via `aws ssm put-parameter --type SecureString --overwrite`).
+**DB password parameter:** `/bodas/backend/spring.datasource.password` already exists (created by CLI, not by CDK — CloudFormation cannot create SecureStrings). No `security.ts` change needed.
 
 **New CfnOutputs:**
 
 - `EcrRepositoryUri` — for the backend CI to push Docker images.
 - `AlbDnsName` — used as the CloudFront custom origin in Phase 6 (the ALB is not given its own public DNS record — see Phase 6 architecture decision).
 - `EcsClusterName`, `EcsServiceName` — for `aws ecs update-service` in CI.
-- `DbParameterArn` — SSM parameter ARN of `/bodas/backend/db` for manual setup and task-definition wiring.
 
 **Note (single-domain routing):** once Phase 6 puts CloudFront in front of this ALB, tighten `AlbSecurityGroup` ingress on 443/80 from `0.0.0.0/0` down to the [CloudFront managed prefix list](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/managing-network-access-to-content.html#restrict-server-access) (`com.amazonaws.global.cloudfront.origin-facing`), so the ALB is only reachable through the edge, not directly. Backlog item, not blocking Phase 5.
 
 **Manual post-deploy steps (documented in console.log):**
 
 ```bash
-# 1. Set the Neon DB password in the SSM parameter (see Phase 3)
-aws ssm put-parameter \
-  --name /bodas/backend/db \
-  --value '<neon-password>' \
-  --type SecureString \
-  --overwrite \
-  --profile bodas-dev
+# 1. DB password: already in SSM (/bodas/backend/spring.datasource.password).
+#    To rotate: reset the pelsmi password in Neon, then put-parameter --overwrite
+#    on that name and force a new ECS deployment (step 3).
 
 # 2. Build and push the Docker image
 docker build -t bodas-backend-core .
