@@ -27,7 +27,7 @@
 - [x] **Phase 2** — Networking hardening (SGs, NAT EIP) — `bodas-infrastructure-iac` — Domain 1 + 3 (Security)
 - [x] **Phase 3** — Always-alive layer (Cognito create/import + secrets → SSM Parameter Store) — `bodas-infrastructure-iac` — Domain 1 (Security) + 4 (Cost) — deployed 2026-07-06; pool orphaned via `DELETE_SKIPPED` and imported by ID
 - [x] **Phase 4** — Backend RBAC + SSM Parameter Store sync — `bodas-backend-core` (+ worker) — Domain 3 (Security) — closed 2026-10-05
-- [ ] **Phase 5** — Compute backend (ECR + ECS Fargate + ALB) — `bodas-infrastructure-iac` — Domain 1 + 2 (Compute)
+- [x] **Phase 5** — Compute backend (ECS Fargate + ALB, image via CDK asset) — `bodas-infrastructure-iac` — Domain 1 + 2 (Compute) — deployed + verified + destroyed 2026-10-10
 - [ ] **Phase 6** — Frontend hosting (S3 + CloudFront two-origin + OAC) — `bodas-infrastructure-iac` — Domain 2 (Network) + 5 (Storage)
 - [ ] **Phase 7** — DNS + ACM (Route 53 + single-name cert) — `bodas-infrastructure-iac` — Domain 2 (Network) + 3 (Security)
 - [ ] **Phase 8** — Cross-stack outputs for workers SAM — `bodas-infrastructure-iac` — Domain 4 (Cross-stack refs)
@@ -237,7 +237,15 @@ copy `CognitoUserPoolClientId`, then set `CREATE_COGNITO_CLIENT=false`.
 
 ---
 
-## Phase 5 — Compute Backend (ECR + ECS Fargate + ALB)
+## Phase 5 — Compute Backend (ECR + ECS Fargate + ALB) ✅
+
+> **Closed 2026-10-10.** Implemented in `lib/constructs/compute-backend.ts` (+ `backend-task-role.ts`), verified with a real deploy and destroyed (ephemeral). Deviations from the design below:
+> - **Image:** `ContainerImage.fromAsset("../bodas-backend-core")` — `cdk deploy` builds and pushes to the CDK bootstrap ECR repo. No dedicated ECR repo / immutable tags / manual push (revisit with CI/CD, Phase 11).
+> - **No Container Insights** (cost; Phase 10). No autoscaling flags, no `ENABLE_HTTPS` flag: listener is HTTP 80 only until Phases 6–7.
+> - **Flag `CREATE_BACKEND_COMPUTE`** (default true): `false` brings up only VPC/Redis/tunnel.
+> - **Redis is now a single-node `AWS::ElastiCache::ReplicationGroup`**: CloudFormation returned an empty `RedisEndpoint.Address` for the standalone `CacheCluster`, so the first deploy failed (empty `REDIS_HOST`) and the circuit breaker rolled the stack back. `PrimaryEndPoint.*` resolves correctly.
+> - `healthCheckGracePeriod` 180 s: Spring needs ~73 s to boot on 0.5 vCPU.
+> - Ephemeral workflow: `npm run up` / `npm run down` (stack name pinned). ~12–15 min up, ~10 min down, ~$0.11/h while up.
 
 **Goal:** Deploy the Spring Boot backend to ECS Fargate behind an Application Load Balancer, replacing local Docker Compose (Redis only) for end-to-end testing of the photo upload flow.
 

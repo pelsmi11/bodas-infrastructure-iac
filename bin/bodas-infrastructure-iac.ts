@@ -68,7 +68,10 @@ if (config.devMode) {
   console.log(`  export REDIS_PORT="${cacheEndpointPortPlaceholder()}"`);
   console.log(`  export WEBHOOK_PARAMETER_NAME="${config.webhookParameterName}"`);
   console.log(`  export SPRING_PROFILES_ACTIVE="prod"`);
-  console.log(`  # DB (Neon) y demas secretos no se gestionan en este stack todavia`);
+  console.log("");
+  console.log("  --- Backend compute (ECS Fargate + ALB) ---");
+  console.log(`  Create compute:          ${config.createBackendCompute ? "si (imagen construida desde ../bodas-backend-core)" : "no (CREATE_BACKEND_COMPUTE=false)"}`);
+  console.log(`  DB user:                 ${config.dbUsername || "<unset>"} (password en SSM /${config.appName}/backend/spring.datasource.password)`);
   console.log("=================================================\n");
 }
 

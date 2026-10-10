@@ -11,7 +11,7 @@ export interface CacheProps {
 }
 
 export class Cache extends Construct {
-  public readonly cluster: elasticache.CfnCacheCluster;
+  public readonly replicationGroup: elasticache.CfnReplicationGroup;
   public readonly endpointAddress: string;
   public readonly endpointPort: string;
 
@@ -23,18 +23,24 @@ export class Cache extends Construct {
       subnetIds: props.vpc.selectSubnets({ subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS }).subnetIds,
     });
 
-    this.cluster = new elasticache.CfnCacheCluster(this, "BodasRedisCluster", {
+    // Replication group (cluster mode disabled) instead of CfnCacheCluster:
+    // CloudFormation returned an EMPTY `RedisEndpoint.Address` for the standalone
+    // cache cluster (2026-10-10), which left the backend without REDIS_HOST.
+    // PrimaryEndPoint.* resolves reliably and costs the same for one node.
+    this.replicationGroup = new elasticache.CfnReplicationGroup(this, "BodasRedis", {
+      replicationGroupId: props.clusterName,
+      replicationGroupDescription: "Redis pub/sub for the bodas event feed",
       engine: "redis",
       cacheNodeType: props.nodeType,
-      numCacheNodes: props.nodeCount,
-      clusterName: props.clusterName,
-      vpcSecurityGroupIds: [props.securityGroup.securityGroupId],
+      numCacheClusters: props.nodeCount,
+      automaticFailoverEnabled: false,
+      securityGroupIds: [props.securityGroup.securityGroupId],
       cacheSubnetGroupName: subnetGroup.ref,
     });
 
-    this.cluster.addDependency(subnetGroup);
+    this.replicationGroup.addDependency(subnetGroup);
 
-    this.endpointAddress = this.cluster.attrRedisEndpointAddress;
-    this.endpointPort = this.cluster.attrRedisEndpointPort;
+    this.endpointAddress = this.replicationGroup.attrPrimaryEndPointAddress;
+    this.endpointPort = this.replicationGroup.attrPrimaryEndPointPort;
   }
 }

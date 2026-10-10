@@ -19,6 +19,9 @@ export interface AppConfig {
   readonly photosBucketName: string;
   readonly corsAllowedOrigins: string[];
   readonly webhookParameterName: string;
+  readonly createBackendCompute: boolean;
+  readonly dbUrl: string;
+  readonly dbUsername: string;
 }
 
 function readEnv(name: string, fallback?: string): string | undefined {
@@ -74,10 +77,19 @@ export function getAppConfig(): AppConfig {
   const appName = readEnv("APP_NAME", DEFAULT_APP_NAME)!;
   const devMode = readBooleanEnv("DEV_MODE", true);
   const vpcMaxAzs = readNumberEnv("VPC_MAX_AZS", 2);
+  const createBackendCompute = readBooleanEnv("CREATE_BACKEND_COMPUTE", true);
+  const dbUrl = readEnv("DB_URL", "")!;
+  const dbUsername = readEnv("DB_USERNAME", "")!;
 
   if (!account) {
     throw new Error(
       "CDK_DEPLOY_ACCOUNT or CDK_DEFAULT_ACCOUNT is required to build unique AWS resource names.",
+    );
+  }
+
+  if (createBackendCompute && (!dbUrl || !dbUsername)) {
+    throw new Error(
+      "DB_URL and DB_USERNAME are required when CREATE_BACKEND_COMPUTE is enabled (set CREATE_BACKEND_COMPUTE=false to skip ECS/ALB).",
     );
   }
 
@@ -113,6 +125,9 @@ export function getAppConfig(): AppConfig {
       "WEBHOOK_PARAMETER_NAME",
       `/${appName}/backend/moderation-webhook`,
     )!,
+    createBackendCompute,
+    dbUrl,
+    dbUsername,
   };
 
   return cfg;

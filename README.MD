@@ -214,6 +214,9 @@ Importante: los demas recursos respetan sus variables `*_REMOVAL_POLICY`. Para a
 | `CREATE_PHOTOS_BUCKET` | Crea el bucket o referencia uno existente. | `true` |
 | `PHOTOS_BUCKET_NAME` | Nombre del bucket de fotos. | `bodas-fotos-storage-123456789012` |
 | `PHOTOS_BUCKET_CORS_ALLOWED_ORIGINS` | Origenes CORS separados por coma. | `http://localhost:5173,https://bodas.aws.pelsmi11.website` |
+| `CREATE_BACKEND_COMPUTE` | Crea ECS Fargate + ALB para el backend (la imagen se construye desde `../bodas-backend-core`). `false` levanta solo VPC/Redis/tunel. | `true` |
+| `DB_URL` | JDBC URL de Neon, solo host/db/sslmode. Nunca `user=`/`password=` (la password vive en SSM `/bodas/backend/spring.datasource.password`). | requerido si hay computo |
+| `DB_USERNAME` | Rol de Postgres de la aplicacion. | requerido si hay computo |
 | `MODERATION_WEBHOOK_SECRET_NAME` | Nombre del secret en Secrets Manager. | `bodas/backend/moderation-webhook` |
 | `MODERATION_WEBHOOK_SECRET_JSON_KEY` | Key JSON generada dentro del secret. | `MODERATION_WEBHOOK_SECRET` |
 | `MODERATION_WEBHOOK_SECRET_REMOVAL_POLICY` | Politica al borrar el secret. | `DESTROY` o `RETAIN` |

@@ -1,4 +1,7 @@
+import * as path from "path";
 import * as cdk from "aws-cdk-lib";
+import * as ecs from "aws-cdk-lib/aws-ecs";
+import { Platform } from "aws-cdk-lib/aws-ecr-assets";
 import { Construct } from "constructs";
 import { getAppConfig } from "./config";
 import { Networking } from "./constructs/networking";
@@ -8,6 +11,7 @@ import { Security } from "./constructs/security";
 import { Identity } from "./constructs/identity";
 import { SsmTunnel } from "./constructs/ssm-tunnel";
 import { BackendTaskRole } from "./constructs/backend-task-role";
+import { ComputeBackend } from "./constructs/compute-backend";
 
 export class BodasInfrastructureIacStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props?: cdk.StackProps) {
@@ -51,6 +55,35 @@ export class BodasInfrastructureIacStack extends cdk.Stack {
       userPoolClientIdExport: "BodasIdentityStack:CognitoUserPoolClientId",
       issuerUriExport: "BodasIdentityStack:CognitoIssuerUri",
     });
+
+    if (config.createBackendCompute) {
+      const compute = new ComputeBackend(this, "ComputeBackend", {
+        vpc: networking.vpc,
+        albSecurityGroup: networking.albSecurityGroup,
+        fargateSecurityGroup: networking.fargateSecurityGroup,
+        taskRole: backendTaskRole.role,
+        // Built and pushed by `cdk deploy` from the sibling backend repo.
+        image: ecs.ContainerImage.fromAsset(path.join(__dirname, "../../bodas-backend-core"), {
+          platform: Platform.LINUX_AMD64,
+        }),
+        redisHost: cache.endpointAddress,
+        redisPort: cache.endpointPort,
+        bucketName: storage.bucketName,
+        cognitoIssuerUri: identity.issuerUri,
+        cognitoClientId: identity.userPoolClientId,
+        dbUrl: config.dbUrl,
+        dbUsername: config.dbUsername,
+        corsAllowedOrigins: config.corsAllowedOrigins,
+        parameterPath: `/${config.appName}/backend`,
+      });
+
+      new cdk.CfnOutput(this, "AlbDnsName", {
+        value: compute.albDnsName,
+        description: "Backend ALB (HTTP only until Phase 7); CloudFront origin in Phase 6",
+      });
+      new cdk.CfnOutput(this, "EcsClusterName", { value: compute.clusterName });
+      new cdk.CfnOutput(this, "EcsServiceName", { value: compute.serviceName });
+    }
 
     if (config.createSsmTunnelHost) {
       new SsmTunnel(this, "SsmTunnel", {

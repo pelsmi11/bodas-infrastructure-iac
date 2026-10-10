@@ -6,7 +6,9 @@
     "build": "tsc --noEmit",
     "synth": "cdk synth",
     "diff": "cdk diff",
-    "test": "jest"
+    "test": "jest",
+    "up": "cdk deploy BodasInfrastructureIacStack --profile bodas-dev --require-approval never",
+    "down": "cdk destroy BodasInfrastructureIacStack --profile bodas-dev --force"
   },
   "keywords": [],
   "author": "",
