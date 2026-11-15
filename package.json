@@ -8,7 +8,8 @@
     "diff": "cdk diff",
     "test": "jest",
     "up": "cdk deploy BodasInfrastructureIacStack --profile bodas-dev --require-approval never",
-    "down": "cdk destroy BodasInfrastructureIacStack --profile bodas-dev --force"
+    "down": "cdk destroy BodasInfrastructureIacStack --profile bodas-dev --force",
+    "edge:deploy": "cdk deploy BodasEdgeStack --profile bodas-dev --require-approval never"
   },
   "keywords": [],
   "author": "",

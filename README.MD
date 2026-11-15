@@ -214,6 +214,12 @@ Importante: los demas recursos respetan sus variables `*_REMOVAL_POLICY`. Para a
 | `CREATE_PHOTOS_BUCKET` | Crea el bucket o referencia uno existente. | `true` |
 | `PHOTOS_BUCKET_NAME` | Nombre del bucket de fotos. | `bodas-fotos-storage-123456789012` |
 | `PHOTOS_BUCKET_CORS_ALLOWED_ORIGINS` | Origenes CORS separados por coma. | `http://localhost:5173,https://bodas.aws.pelsmi11.website` |
+| `HOSTED_ZONE_ID` | Zona publica existente de Route 53 (se importa, no se crea). | requerido |
+| `HOSTED_ZONE_NAME` | Nombre de la zona. | `aws.pelsmi11.website` |
+| `APP_SUBDOMAIN` / `ORIGIN_SUBDOMAIN` | Subdominios del sitio (CloudFront) y del origen (ALB). | `bodas` / `origin` |
+| `ORIGIN_VERIFY_SECRET` | Secreto compartido CloudFront -> ALB (cabecera `X-Origin-Verify`). Generar con `openssl rand -hex 24`. | requerido |
+| `CLOUDFRONT_PREFIX_LIST_ID` | Lista de prefijos administrada `com.amazonaws.global.cloudfront.origin-facing`. | `pl-3b927c52` |
+| `FRONTEND_BUCKET_NAME` | Bucket privado del frontend. | `bodas-frontend-<account>` |
 | `CREATE_BACKEND_COMPUTE` | Crea ECS Fargate + ALB para el backend (la imagen se construye desde `../bodas-backend-core`). `false` levanta solo VPC/Redis/tunel. | `true` |
 | `DB_URL` | JDBC URL de Neon, solo host/db/sslmode. Nunca `user=`/`password=` (la password vive en SSM `/bodas/backend/spring.datasource.password`). | requerido si hay computo |
 | `DB_USERNAME` | Rol de Postgres de la aplicacion. | requerido si hay computo |

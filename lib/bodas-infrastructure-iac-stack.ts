@@ -2,6 +2,7 @@ import * as path from "path";
 import * as cdk from "aws-cdk-lib";
 import * as ecs from "aws-cdk-lib/aws-ecs";
 import { Platform } from "aws-cdk-lib/aws-ecr-assets";
+import * as route53 from "aws-cdk-lib/aws-route53";
 import { Construct } from "constructs";
 import { getAppConfig } from "./config";
 import { Networking } from "./constructs/networking";
@@ -12,6 +13,7 @@ import { Identity } from "./constructs/identity";
 import { SsmTunnel } from "./constructs/ssm-tunnel";
 import { BackendTaskRole } from "./constructs/backend-task-role";
 import { ComputeBackend } from "./constructs/compute-backend";
+import { ORIGIN_VERIFY_HEADER } from "./bodas-edge-stack";
 
 export class BodasInfrastructureIacStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props?: cdk.StackProps) {
@@ -22,6 +24,7 @@ export class BodasInfrastructureIacStack extends cdk.Stack {
     const networking = new Networking(this, "Networking", {
       natGateways: config.vpcNatGateways,
       availabilityZones: config.vpcAvailabilityZones,
+      cloudFrontPrefixListId: config.cloudFrontPrefixListId,
     });
 
     const cache = new Cache(this, "Cache", {
@@ -75,11 +78,24 @@ export class BodasInfrastructureIacStack extends cdk.Stack {
         dbUsername: config.dbUsername,
         corsAllowedOrigins: config.corsAllowedOrigins,
         parameterPath: `/${config.appName}/backend`,
+        // Owned by the persistent BodasEdgeStack (deploy it first).
+        originCertificateArn: cdk.Fn.importValue("BodasEdgeStack:OriginCertificateArn"),
+        hostedZone: route53.HostedZone.fromHostedZoneAttributes(this, "Zone", {
+          hostedZoneId: config.hostedZoneId,
+          zoneName: config.hostedZoneName,
+        }),
+        originDomain: config.originDomain,
+        originVerifyHeader: ORIGIN_VERIFY_HEADER,
+        originVerifySecret: config.originVerifySecret,
       });
 
+      new cdk.CfnOutput(this, "SiteUrl", {
+        value: `https://${config.siteDomain}`,
+        description: "Public entry point (CloudFront). The API is at /api/*",
+      });
       new cdk.CfnOutput(this, "AlbDnsName", {
         value: compute.albDnsName,
-        description: "Backend ALB (HTTP only until Phase 7); CloudFront origin in Phase 6",
+        description: "Diagnostics only: the ALB accepts HTTPS from CloudFront exclusively",
       });
       new cdk.CfnOutput(this, "EcsClusterName", { value: compute.clusterName });
       new cdk.CfnOutput(this, "EcsServiceName", { value: compute.serviceName });

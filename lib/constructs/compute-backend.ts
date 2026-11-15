@@ -1,9 +1,12 @@
 import * as cdk from "aws-cdk-lib";
+import * as acm from "aws-cdk-lib/aws-certificatemanager";
 import * as ec2 from "aws-cdk-lib/aws-ec2";
 import * as ecs from "aws-cdk-lib/aws-ecs";
 import * as elbv2 from "aws-cdk-lib/aws-elasticloadbalancingv2";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as logs from "aws-cdk-lib/aws-logs";
+import * as route53 from "aws-cdk-lib/aws-route53";
+import * as targets from "aws-cdk-lib/aws-route53-targets";
 import { Construct } from "constructs";
 
 const CONTAINER_PORT = 8080;
@@ -25,10 +28,20 @@ export interface ComputeBackendProps {
   readonly corsAllowedOrigins: string[];
   /** SSM path the backend imports at startup, e.g. "/bodas/backend". */
   readonly parameterPath: string;
+  /** Certificate for `originDomain` (owned by the persistent BodasEdgeStack). */
+  readonly originCertificateArn: string;
+  readonly hostedZone: route53.IHostedZone;
+  /** Stable name CloudFront uses as origin, e.g. origin.aws.pelsmi11.website. */
+  readonly originDomain: string;
+  /** Header name/value CloudFront adds; requests without it get 403 from the ALB. */
+  readonly originVerifyHeader: string;
+  readonly originVerifySecret: string;
 }
 
 /**
- * Spring Boot backend on Fargate behind a public ALB (HTTP only until Phase 7).
+ * Spring Boot backend on Fargate behind a public ALB that only CloudFront can use:
+ * security group limited to the CloudFront prefix list, HTTPS listener, and a
+ * shared-secret header (the prefix list alone admits ANY CloudFront distribution).
  * No ECS secrets: the app reads its secrets from SSM through the task role.
  */
 export class ComputeBackend extends Construct {
@@ -106,9 +119,23 @@ export class ComputeBackend extends Construct {
       securityGroup: props.albSecurityGroup,
     });
 
-    // open:false -> ingress rules already live on AlbSecurityGroup (networking.ts).
-    const listener = alb.addListener("Http", { port: 80, open: false });
+    // open:false -> the only ingress rule lives on AlbSecurityGroup (networking.ts).
+    const listener = alb.addListener("Https", {
+      port: 443,
+      open: false,
+      certificates: [
+        acm.Certificate.fromCertificateArn(this, "OriginCertificate", props.originCertificateArn),
+      ],
+      defaultAction: elbv2.ListenerAction.fixedResponse(403, {
+        contentType: "text/plain",
+        messageBody: "Forbidden",
+      }),
+    });
     listener.addTargets("Backend", {
+      priority: 1,
+      conditions: [
+        elbv2.ListenerCondition.httpHeader(props.originVerifyHeader, [props.originVerifySecret]),
+      ],
       port: CONTAINER_PORT,
       protocol: elbv2.ApplicationProtocol.HTTP,
       targets: [service],
@@ -121,6 +148,13 @@ export class ComputeBackend extends Construct {
         healthyThresholdCount: 2,
       },
       deregistrationDelay: cdk.Duration.seconds(30),
+    });
+
+    // Recreated on every `npm run up`; CloudFront always targets this name.
+    new route53.ARecord(this, "OriginAlias", {
+      zone: props.hostedZone,
+      recordName: props.originDomain,
+      target: route53.RecordTarget.fromAlias(new targets.LoadBalancerTarget(alb)),
     });
 
     this.albDnsName = alb.loadBalancerDnsName;

@@ -3,6 +3,7 @@ import "dotenv/config";
 import * as cdk from "aws-cdk-lib";
 import { BodasInfrastructureIacStack } from "../lib/bodas-infrastructure-iac-stack";
 import { BodasIdentityStack } from "../lib/bodas-identity-stack";
+import { BodasEdgeStack } from "../lib/bodas-edge-stack";
 import { getAppConfig } from "../lib/config";
 
 const app = new cdk.App();
@@ -18,6 +19,19 @@ app.node.setContext(
 // until the T008 local reference swap.
 new BodasIdentityStack(app, "BodasIdentityStack", {
   env: config.awsEnv,
+});
+
+// Persistent edge stack (Phases 6-7): frontend bucket, CloudFront, certificates
+// and site DNS. Termination-protected; NEVER part of the ephemeral destroy cycle.
+// Must be deployed before the ephemeral stack (it exports the ALB certificate).
+new BodasEdgeStack(app, "BodasEdgeStack", {
+  env: config.awsEnv,
+  hostedZoneId: config.hostedZoneId,
+  hostedZoneName: config.hostedZoneName,
+  siteDomain: config.siteDomain,
+  originDomain: config.originDomain,
+  frontendBucketName: config.frontendBucketName,
+  originVerifySecret: config.originVerifySecret,
 });
 
 new BodasInfrastructureIacStack(app, config.stackName, {
@@ -68,6 +82,10 @@ if (config.devMode) {
   console.log(`  export REDIS_PORT="${cacheEndpointPortPlaceholder()}"`);
   console.log(`  export WEBHOOK_PARAMETER_NAME="${config.webhookParameterName}"`);
   console.log(`  export SPRING_PROFILES_ACTIVE="prod"`);
+  console.log("");
+  console.log("  --- Edge (persistent BodasEdgeStack) ---");
+  console.log(`  Site:                    https://${config.siteDomain} (/ -> S3, /api/* -> ${config.originDomain})`);
+  console.log(`  Frontend bucket:         ${config.frontendBucketName}`);
   console.log("");
   console.log("  --- Backend compute (ECS Fargate + ALB) ---");
   console.log(`  Create compute:          ${config.createBackendCompute ? "si (imagen construida desde ../bodas-backend-core)" : "no (CREATE_BACKEND_COMPUTE=false)"}`);

@@ -22,6 +22,13 @@ export interface AppConfig {
   readonly createBackendCompute: boolean;
   readonly dbUrl: string;
   readonly dbUsername: string;
+  readonly hostedZoneId: string;
+  readonly hostedZoneName: string;
+  readonly siteDomain: string;
+  readonly originDomain: string;
+  readonly frontendBucketName: string;
+  readonly cloudFrontPrefixListId: string;
+  readonly originVerifySecret: string;
 }
 
 function readEnv(name: string, fallback?: string): string | undefined {
@@ -87,6 +94,15 @@ export function getAppConfig(): AppConfig {
     );
   }
 
+  const hostedZoneId = readEnv("HOSTED_ZONE_ID", "")!;
+  const hostedZoneName = readEnv("HOSTED_ZONE_NAME", "aws.pelsmi11.website")!;
+  const originVerifySecret = readEnv("ORIGIN_VERIFY_SECRET", "")!;
+  if (!hostedZoneId || !originVerifySecret) {
+    throw new Error(
+      "HOSTED_ZONE_ID and ORIGIN_VERIFY_SECRET are required (see .env.example, Phases 6-7).",
+    );
+  }
+
   if (createBackendCompute && (!dbUrl || !dbUsername)) {
     throw new Error(
       "DB_URL and DB_USERNAME are required when CREATE_BACKEND_COMPUTE is enabled (set CREATE_BACKEND_COMPUTE=false to skip ECS/ALB).",
@@ -128,6 +144,14 @@ export function getAppConfig(): AppConfig {
     createBackendCompute,
     dbUrl,
     dbUsername,
+    hostedZoneId,
+    hostedZoneName,
+    siteDomain: `${readEnv("APP_SUBDOMAIN", "bodas")}.${hostedZoneName}`,
+    originDomain: `${readEnv("ORIGIN_SUBDOMAIN", "origin")}.${hostedZoneName}`,
+    frontendBucketName: readEnv("FRONTEND_BUCKET_NAME", `${appName}-frontend-${account}`)!,
+    // com.amazonaws.global.cloudfront.origin-facing in us-east-1.
+    cloudFrontPrefixListId: readEnv("CLOUDFRONT_PREFIX_LIST_ID", "pl-3b927c52")!,
+    originVerifySecret,
   };
 
   return cfg;

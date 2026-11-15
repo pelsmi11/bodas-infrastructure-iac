@@ -4,6 +4,7 @@ import { Match, Template } from "aws-cdk-lib/assertions";
 import * as ec2 from "aws-cdk-lib/aws-ec2";
 import * as ecs from "aws-cdk-lib/aws-ecs";
 import * as iam from "aws-cdk-lib/aws-iam";
+import * as route53 from "aws-cdk-lib/aws-route53";
 import { ComputeBackend } from "../lib/constructs/compute-backend";
 
 function synth(dbUrl = "jdbc:postgresql://db.example.com/app?sslmode=require"): Template {
@@ -28,6 +29,14 @@ function synth(dbUrl = "jdbc:postgresql://db.example.com/app?sslmode=require"): 
     dbUsername: "appuser",
     corsAllowedOrigins: ["http://localhost:5173", "https://app.example.com"],
     parameterPath: "/bodas/backend",
+    originCertificateArn: "arn:aws:acm:us-east-1:123456789012:certificate/test",
+    hostedZone: route53.HostedZone.fromHostedZoneAttributes(stack, "Zone", {
+      hostedZoneId: "Z0TEST",
+      zoneName: "aws.example.com",
+    }),
+    originDomain: "origin.aws.example.com",
+    originVerifyHeader: "X-Origin-Verify",
+    originVerifySecret: "test-secret",
   });
   return Template.fromStack(stack);
 }
@@ -51,14 +60,47 @@ describe("ComputeBackend", () => {
     });
   });
 
-  test("ALB is internet-facing and listens on HTTP 80", () => {
+  test("ALB listens only on HTTPS 443 with the origin certificate", () => {
     const template = synth();
     template.hasResourceProperties("AWS::ElasticLoadBalancingV2::LoadBalancer", {
       Scheme: "internet-facing",
     });
+    template.resourceCountIs("AWS::ElasticLoadBalancingV2::Listener", 1);
     template.hasResourceProperties("AWS::ElasticLoadBalancingV2::Listener", {
-      Port: 80,
-      Protocol: "HTTP",
+      Port: 443,
+      Protocol: "HTTPS",
+      Certificates: [{ CertificateArn: "arn:aws:acm:us-east-1:123456789012:certificate/test" }],
+    });
+  });
+
+  // The CloudFront prefix list admits ANY distribution; only ours knows the header.
+  test("requests without the origin-verify header get 403; with it they reach the backend", () => {
+    const template = synth();
+
+    template.hasResourceProperties("AWS::ElasticLoadBalancingV2::Listener", {
+      DefaultActions: [
+        Match.objectLike({ Type: "fixed-response", FixedResponseConfig: Match.objectLike({ StatusCode: "403" }) }),
+      ],
+    });
+    template.resourceCountIs("AWS::ElasticLoadBalancingV2::ListenerRule", 1);
+    template.hasResourceProperties("AWS::ElasticLoadBalancingV2::ListenerRule", {
+      Priority: 1,
+      Conditions: [
+        {
+          Field: "http-header",
+          HttpHeaderConfig: { HttpHeaderName: "X-Origin-Verify", Values: ["test-secret"] },
+        },
+      ],
+      Actions: [Match.objectLike({ Type: "forward" })],
+    });
+  });
+
+  test("publishes the stable origin name as an alias to the ALB", () => {
+    synth().hasResourceProperties("AWS::Route53::RecordSet", {
+      Name: "origin.aws.example.com.",
+      Type: "A",
+      HostedZoneId: "Z0TEST",
+      AliasTarget: Match.objectLike({ DNSName: Match.anyValue() }),
     });
   });
 

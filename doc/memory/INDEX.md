@@ -4,6 +4,7 @@ Progressive memory for `bodas-infrastructure-iac`. Newest first.
 
 <!-- Append new entries below as: - [YYYY-MM-DD — title](YYYY-MM-DD-slug.md) -->
 
+- [2026-10-10 — Phases 6 + 7 + 8: persistent edge (CloudFront, ACM, DNS), CloudFront-only ALB, worker wired](2026-10-10-phase6-7-edge.md)
 - [2026-10-10 — Phase 5 implemented and verified (Fargate + ALB, ephemeral)](2026-10-10-phase5-compute-backend.md)
 - [2026-10-09 — Phase 5 gap 3: default credential chain + DB password in SSM](2026-10-09-phase5-credentials-and-db-secret.md)
 - [2026-10-08 — Phase 5 prep: backend task role + liveness health check](2026-10-08-phase5-task-role-and-health.md)

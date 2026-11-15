@@ -28,9 +28,9 @@
 - [x] **Phase 3** — Always-alive layer (Cognito create/import + secrets → SSM Parameter Store) — `bodas-infrastructure-iac` — Domain 1 (Security) + 4 (Cost) — deployed 2026-07-06; pool orphaned via `DELETE_SKIPPED` and imported by ID
 - [x] **Phase 4** — Backend RBAC + SSM Parameter Store sync — `bodas-backend-core` (+ worker) — Domain 3 (Security) — closed 2026-10-05
 - [x] **Phase 5** — Compute backend (ECS Fargate + ALB, image via CDK asset) — `bodas-infrastructure-iac` — Domain 1 + 2 (Compute) — deployed + verified + destroyed 2026-10-10
-- [ ] **Phase 6** — Frontend hosting (S3 + CloudFront two-origin + OAC) — `bodas-infrastructure-iac` — Domain 2 (Network) + 5 (Storage)
-- [ ] **Phase 7** — DNS + ACM (Route 53 + single-name cert) — `bodas-infrastructure-iac` — Domain 2 (Network) + 3 (Security)
-- [ ] **Phase 8** — Cross-stack outputs for workers SAM — `bodas-infrastructure-iac` — Domain 4 (Cross-stack refs)
+- [x] **Phase 6** — Frontend hosting (S3 + CloudFront two-origin + OAC) — `bodas-infrastructure-iac` — Domain 2 (Network) + 5 (Storage) — deployed + verified 2026-10-10 (persistent `BodasEdgeStack`)
+- [x] **Phase 7** — DNS + ACM (Route 53 + two single-name certs) — `bodas-infrastructure-iac` — Domain 2 (Network) + 3 (Security) — deployed + verified 2026-10-10
+- [x] **Phase 8** — Cross-stack outputs for workers SAM — `bodas-infrastructure-iac` + `bodas-workers-serverless` — Domain 4 (Cross-stack refs) — worker deployed + verified end to end 2026-10-10
 
 ### Optional hardening (after the core path)
 
@@ -366,7 +366,17 @@ aws ecs update-service \
 
 ---
 
-## Phase 6 — Frontend Hosting (S3 + CloudFront + OAC) + API Path Routing
+## Phase 6 — Frontend Hosting (S3 + CloudFront + OAC) + API Path Routing ✅
+
+> **Closed 2026-10-10**, implemented together with Phase 7 in `lib/bodas-edge-stack.ts`. As built (differs from the design below):
+> - **Persistent stack, not flag-gated.** `BodasEdgeStack` (termination-protected) holds the frontend bucket, the distribution, both ACM certificates and the site alias. It costs ~$0 idle, so it stays up while `BodasInfrastructureIacStack` is created/destroyed per session. No `ENABLE_CLOUDFRONT` flag. Deploy with `npm run edge:deploy`.
+> - **SPA fallback = CloudFront Function** (`lib/edge/spa-fallback.js`, viewer-request, default behavior only). The `customErrorResponses` in the design below were NOT used: they apply to every behavior and would turn backend 403/404 responses under `/api/*` into `index.html` with status 200.
+> - **API origin = stable DNS name** `origin.aws.pelsmi11.website` (alias to the ALB, owned by the ephemeral stack and recreated on every `npm run up`), `OriginProtocolPolicy: https-only`, `readTimeout` 60 s. `responseCompletionTimeout` left unset: a 5.5-minute SSE stream through CloudFront stayed open with 25 s keepalives.
+> - **Origin protection (option B):** ALB security group has a single ingress rule (443 from the CloudFront managed prefix list `pl-3b927c52`; it weighs ~55 of the 60 rules per group), HTTPS listener with the `origin.…` certificate, default action 403, and a listener rule that forwards only when CloudFront's `X-Origin-Verify` shared-secret header is present. No HTTP listener.
+> - `ResponseHeadersPolicy.SECURITY_HEADERS` on the default behavior. No WAF (Phase 9).
+> - Frontend is published by `bodas-frontend` (`pnpm deploy:prod`), not by CDK: hashed `assets/*` immutable for a year, everything else `no-cache`, plus an invalidation of `/index.html`.
+> - Photos bucket CORS (imported bucket, managed by CLI) now allows `https://bodas.aws.pelsmi11.website`.
+> - With the backend down the site loads and `/api/*` returns 502.
 
 **Goal:** Host the React SPA on S3, served via CloudFront with Origin Access Control (OAC) for secure private S3 access. Support SPA fallback (all unknown paths return `index.html`). CloudFront also fronts the Phase 5 ALB as a second origin, so the whole app (frontend + API) is served from **one domain** (see architecture decision below).
 
@@ -467,7 +477,15 @@ enableCloudFront:           false  // dev: skip CloudFront, use S3 directly (and
 
 ---
 
-## Phase 7 — DNS + ACM (Route 53 + Single-Name Certificate)
+## Phase 7 — DNS + ACM (Route 53 + Single-Name Certificate) ✅
+
+> **Closed 2026-10-10** (see the Phase 6 closure note; same stack). As built:
+> - Hosted zone `aws.pelsmi11.website` imported with `HostedZone.fromHostedZoneAttributes` in both stacks; never created or deleted. No nameserver change (Cloudflare already delegates the subdomain).
+> - **Two** DNS-validated certificates in us-east-1, both in the persistent stack so validation happens once: `bodas.aws.pelsmi11.website` (CloudFront) and `origin.aws.pelsmi11.website` (ALB; exported as `BodasEdgeStack:OriginCertificateArn`).
+> - Records: A + AAAA alias `bodas.…` → CloudFront (persistent); A alias `origin.…` → ALB (ephemeral).
+> - Zone SOA `minimum` lowered from 86400 to 60 by CLI: resolvers negative-cache the missing `origin.…` name while the backend is down, and the old value delayed recovery after `npm run up` by up to 15 minutes.
+> - No `enableDns` / `enableHttps` flags.
+
 
 **Goal:** Import the existing public hosted zone `aws.pelsmi11.website` and request a TLS certificate for `bodas.aws.pelsmi11.website`, then create a single Alias record pointing that hostname to the Phase 6 CloudFront distribution (which fronts both the frontend at `/` and, via `/api/*`, the ALB). This phase "activates" the HTTPS flags in Phases 5 and 6.
 
@@ -524,7 +542,15 @@ enableDns:                  false  // enable once Phase 6 (CloudFront) exists
 
 ---
 
-## Phase 8 — Cross-Stack Outputs for Workers SAM
+## Phase 8 — Cross-Stack Outputs for Workers SAM ✅
+
+> **Closed 2026-10-10.** Stack `bodas-workers-prod` is deployed (Lambda nodejs24.x, SQS + DLQ, EventBridge rule) and persistent. As built:
+> - The worker receives three **stable** values through SAM `parameter_overrides` in `samconfig.toml` (gitignored): `PhotosBucketName`, `WebhookParameterName=/bodas/backend/moderation-webhook` (SSM, since Phase 4 — not `WebhookSecretName`/Secrets Manager) and `WebhookUrl=https://bodas.aws.pelsmi11.website/api/v1/webhooks/moderation`.
+> - None of them comes from the ephemeral stack, on purpose: an `Fn::ImportValue` from `BodasInfrastructureIacStack` would break (or block `npm run down`) on every cycle. The webhook goes through CloudFront, so its URL never changes.
+> - CDK outputs for reference: `WebhookUrl` (in `BodasEdgeStack`), `S3BucketName`, `WebhookParameterName`/`WebhookParameterArn` (ephemeral stack), Cognito ids (`BodasIdentityStack`).
+> - `pnpm deploy:dev|prod` now pass `--resolve-s3 --capabilities CAPABILITY_IAM` (samconfig environments do not inherit from `default`).
+> - Verified: S3 `Object Created` → EventBridge → SQS → Lambda → Rekognition (`Approved`) → webhook through CloudFront/ALB → backend → Redis → SSE `new-photo` 3 s after `confirm`; DLQ empty.
+> - Operational note: with the backend down the webhook returns 502; after 3 receives the message lands in the DLQ and the photo stays `PENDING` (alarm on the DLQ = Phase 10).
 
 **Goal:** Expose the resources created by `bodas-infrastructure-iac` (CDK) so that the `bodas-workers-serverless` (SAM) stack can consume them as cross-stack references. This is the integration point between the two IaC tools.
 
