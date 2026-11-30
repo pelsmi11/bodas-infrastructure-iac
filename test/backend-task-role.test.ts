@@ -45,12 +45,15 @@ describe("BackendTaskRole", () => {
     expect(statements(synth())).toHaveLength(2);
   });
 
-  test("allows presigned PUT/GET only under uploads/", () => {
+  test("allows PUT/GET only under uploads/ and thumbnails/", () => {
     const s3Statement = statementFor(synth(), "s3:");
+    const resources = JSON.stringify(s3Statement.Resource);
 
     expect(s3Statement.Effect).toBe("Allow");
     expect(s3Statement.Action).toEqual(["s3:PutObject", "s3:GetObject"]);
-    expect(JSON.stringify(s3Statement.Resource)).toContain(":s3:::test-photos/uploads/*");
+    expect(s3Statement.Resource).toHaveLength(2);
+    expect(resources).toContain(":s3:::test-photos/uploads/*");
+    expect(resources).toContain(":s3:::test-photos/thumbnails/*");
   });
 
   test("reads SSM parameters only under the backend path", () => {

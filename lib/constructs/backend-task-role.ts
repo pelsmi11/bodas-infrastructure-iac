@@ -28,10 +28,15 @@ export class BackendTaskRole extends Construct {
     // PutObject: presigned PUT (PhotoService). GetObject: presigned GET
     // (PhotoReadUrlService) and HeadObject (S3PhotoValidator). Keys come from
     // PhotoKeyFactory.buildUploadKey -> uploads/{token}/{guest}/{file}.
+    // thumbnails/*: PhotoThumbnailService reads the original (above) and writes
+    // the display JPEG there; the wall's presigned GET then reads it back.
     this.role.addToPolicy(
       new iam.PolicyStatement({
         actions: ["s3:PutObject", "s3:GetObject"],
-        resources: [props.photosBucket.arnForObjects("uploads/*")],
+        resources: [
+          props.photosBucket.arnForObjects("uploads/*"),
+          props.photosBucket.arnForObjects("thumbnails/*"),
+        ],
       }),
     );
 

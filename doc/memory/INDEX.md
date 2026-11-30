@@ -3,6 +3,7 @@
 Progressive memory for `bodas-infrastructure-iac`. Newest first.
 
 <!-- Append new entries below as: - [YYYY-MM-DD — title](YYYY-MM-DD-slug.md) -->
+- [2026-11-29 — Backend task role can read/write photo thumbnails](2026-11-29-backend-thumbnails-s3-access.md)
 
 - [2026-10-10 — Phases 6 + 7 + 8: persistent edge (CloudFront, ACM, DNS), CloudFront-only ALB, worker wired](2026-10-10-phase6-7-edge.md)
 - [2026-10-10 — Phase 5 implemented and verified (Fargate + ALB, ephemeral)](2026-10-10-phase5-compute-backend.md)
