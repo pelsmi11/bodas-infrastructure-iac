@@ -9,7 +9,7 @@ function synth(parameterPath = "/bodas/backend"): Template {
     env: { account: "123456789012", region: "us-east-1" },
   });
   const photosBucket = s3.Bucket.fromBucketName(stack, "Photos", "test-photos");
-  new BackendTaskRole(stack, "BackendTaskRole", { photosBucket, parameterPath });
+  new BackendTaskRole(stack, "BackendTaskRole", { photosBucket, parameterPath, userPoolId: "us-east-1_POOL" });
   return Template.fromStack(stack);
 }
 
@@ -41,8 +41,20 @@ describe("BackendTaskRole", () => {
     });
   });
 
-  test("has exactly the S3 and SSM statements", () => {
-    expect(statements(synth())).toHaveLength(2);
+  test("has exactly the S3, SSM and Cognito statements", () => {
+    expect(statements(synth())).toHaveLength(3);
+  });
+
+  test("manages group membership only in the app user pool", () => {
+    const cognito = statementFor(synth(), "cognito-idp:");
+
+    expect(cognito.Action).toEqual([
+      "cognito-idp:ListUsers",
+      "cognito-idp:ListUsersInGroup",
+      "cognito-idp:AdminAddUserToGroup",
+      "cognito-idp:AdminRemoveUserFromGroup",
+    ]);
+    expect(JSON.stringify(cognito.Resource)).toContain(":userpool/us-east-1_POOL");
   });
 
   test("allows PUT/GET only under uploads/ and thumbnails/", () => {

@@ -42,11 +42,6 @@ export class BodasInfrastructureIacStack extends cdk.Stack {
       corsAllowedOrigins: config.corsAllowedOrigins,
     });
 
-    const backendTaskRole = new BackendTaskRole(this, "BackendTaskRole", {
-      photosBucket: storage.photosBucket,
-      parameterPath: `/${config.appName}/backend`,
-    });
-
     const security = new Security(this, "Security", {
       webhookParameterName: config.webhookParameterName,
     });
@@ -57,6 +52,12 @@ export class BodasInfrastructureIacStack extends cdk.Stack {
       userPoolIdExport: "BodasIdentityStack:CognitoUserPoolId",
       userPoolClientIdExport: "BodasIdentityStack:CognitoUserPoolClientId",
       issuerUriExport: "BodasIdentityStack:CognitoIssuerUri",
+    });
+
+    const backendTaskRole = new BackendTaskRole(this, "BackendTaskRole", {
+      photosBucket: storage.photosBucket,
+      parameterPath: `/${config.appName}/backend`,
+      userPoolId: identity.userPoolId,
     });
 
     if (config.createBackendCompute) {
