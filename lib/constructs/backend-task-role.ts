@@ -7,6 +7,8 @@ export interface BackendTaskRoleProps {
   readonly photosBucket: s3.IBucket;
   /** SSM path the backend imports at startup, e.g. "/bodas/backend". */
   readonly parameterPath: string;
+  /** Cognito pool whose ADMIN group the admin panel manages. */
+  readonly userPoolId: string;
 }
 
 /**
@@ -52,6 +54,21 @@ export class BackendTaskRole extends Construct {
         resources: [
           stack.formatArn({ service: "ssm", resource: "parameter", resourceName: path }),
           stack.formatArn({ service: "ssm", resource: "parameter", resourceName: `${path}/*` }),
+        ],
+      }),
+    );
+
+    // AdminMemberService: list, add and remove members of the ADMIN group.
+    this.role.addToPolicy(
+      new iam.PolicyStatement({
+        actions: [
+          "cognito-idp:ListUsers",
+          "cognito-idp:ListUsersInGroup",
+          "cognito-idp:AdminAddUserToGroup",
+          "cognito-idp:AdminRemoveUserFromGroup",
+        ],
+        resources: [
+          stack.formatArn({ service: "cognito-idp", resource: "userpool", resourceName: props.userPoolId }),
         ],
       }),
     );
